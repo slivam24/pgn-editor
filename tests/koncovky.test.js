@@ -60,14 +60,15 @@ test('tabulka dámy a věže souhlasí s tahy podle chess.js', () => {
   }
 });
 
-test('sbírka: šest variant po 40 pozicích, všechny platné a bílý na tahu', () => {
+test('sbírka: šest variant, 40 nejtěžších pozic a 10 pro každou nižší úroveň, všechny platné a bílý na tahu', () => {
   const by = {};
   lines.forEach(l => { (by[l.v] = by[l.v] || []).push(l); });
   assert.deepEqual(Object.keys(by), ['q', 'r', 'rr', 'qr', 'bb', 'bn']);
   const material = { q: 'Q', r: 'R', rr: 'RR', qr: 'QR', bb: 'BB', bn: 'BN' };
   for (const [v, list] of Object.entries(by)) {
-    assert.equal(list.length, 40, v);
-    assert.equal(new Set(list.map(l => l.fen)).size, 40, v + ': pozice se opakují');
+    const levels = K.VARIANTS.find(x => x.id === v).levels;
+    assert.equal(list.length, 40 + 10 * (levels.length - 1), v);
+    assert.equal(new Set(list.map(l => l.fen)).size, list.length, v + ': pozice se opakují');
     for (const l of list) {
       const c = new Chess();
       assert.ok(c.load(l.fen), 'platná pozice ' + l.fen);
@@ -83,10 +84,22 @@ test('sbírka: šest variant po 40 pozicích, všechny platné a bílý na tahu'
   }
 });
 
-test('sbírka: jezdec se střelcem do 20 tahů, ostatní nejtěžší nebo skoro nejtěžší pozice', () => {
-  for (const l of lines) {
-    if (l.v === 'bn') assert.ok(l.dtm >= 17 && l.dtm <= 20, l.fen + ' ' + l.dtm);
-    else assert.ok(l.dtm >= header[l.v] - 1 && l.dtm <= header[l.v], l.v + ' ' + l.dtm);
+test('sbírka: prvních 40 pozic jsou nejtěžší (jezdec se střelcem do 20 tahů), pak nižší úrovně po 10', () => {
+  const KCV = require('../app/src/main/assets/www/vyuka/koncovky.js');
+  for (const v of ['q', 'r', 'rr', 'qr', 'bb', 'bn']) {
+    const list = lines.filter(l => l.v === v), levels = KCV.VARIANTS.find(x => x.id === v).levels;
+    list.slice(0, 40).forEach(l => {
+      if (v === 'bn') assert.ok(l.dtm >= 17 && l.dtm <= 20, l.fen + ' ' + l.dtm);
+      else assert.ok(l.dtm >= header[v] - 1 && l.dtm <= header[v], v + ' ' + l.dtm);
+      assert.equal(KCV.levelOf(v, l.dtm), levels.length - 1);
+    });
+    // nižší úrovně: po 10 pozicích, každá v rozsahu své úrovně
+    const counts = levels.map(() => 0);
+    list.slice(40).forEach(l => { const k = KCV.levelOf(v, l.dtm); assert.ok(k >= 0 && k < levels.length - 1, v + ' ' + l.dtm); counts[k]++; });
+    assert.deepEqual(counts, levels.map((b, k) => k < levels.length - 1 ? 10 : 0), v);
+    // úrovně navazují od matu 1 tahem a nepřekrývají se
+    assert.equal(levels[0][0], 1);
+    levels.forEach((b, k) => { assert.ok(b[0] <= b[1]); if (k) assert.equal(b[0], levels[k - 1][1] + 1, v); });
   }
   // u dámy a věže se délka matu přepočítá
   for (const p of ['q', 'r']) {
@@ -109,11 +122,11 @@ const hrej = (pos, from, to) => {
   return KC.play(pos, m);
 };
 
-test('cvičení: varianty odpovídají sbírce a každá má 40 pozic', () => {
+test('cvičení: varianty odpovídají sbírce a mají pozice pro každou úroveň', () => {
   const set = KC.parse(TXT);
   assert.deepEqual(KC.VARIANTS.map(v => v.id).sort(), Object.keys(set).sort());
   for (const v of KC.VARIANTS) {
-    assert.equal(set[v.id].length, 40, v.id);
+    v.levels.forEach((b, k) => assert.ok(set[v.id].some(p => KC.levelOf(v.id, p.dtm) === k), v.id + ' úroveň ' + (k + 1)));
     assert.ok(v.name && v.tip, v.id);
     // materiál varianty sedí s figurami ve výchozí pozici
     const c = new Chess(set[v.id][0].fen), pcs = [];
@@ -193,4 +206,77 @@ test('cvičení: náhradní obrana bere nekrytou figuru a vyhýbá se matu', () 
     checked++;
   }
   assert.ok(checked > 30);
+});
+
+test('úrovně: číslo úrovně podle délky matu a její popis', () => {
+  assert.equal(KC.levelOf('q', 1), 0);
+  assert.equal(KC.levelOf('q', 4), 2);
+  assert.equal(KC.levelOf('q', 10), 5);
+  assert.equal(KC.levelOf('q', 11), -1);
+  assert.equal(KC.levelOf('bn', 25), -1, 'jezdec se střelcem nejvýš do 20 tahů');
+  assert.equal(KC.levelText([1, 1]), 'mat 1 tahem');
+  assert.equal(KC.levelText([2, 2]), 'mat za 2 tahy');
+  assert.equal(KC.levelText([3, 4]), 'mat za 3 až 4 tahy');
+  assert.equal(KC.levelText([15, 16]), 'mat za 15 až 16 tahů');
+});
+
+// Lekce: pozice platné, správné tahy legální, maty opravdu matují a ostatní tahy nedají pat ani
+// figuru. U dámy a věže se tabulkou ověří, že správné tahy vyhrávají nejvýš o tah pomaleji než nejlepší
+// (čtyřkamenové lekce ověřil nástroj, jejich tabulky se počítají přes minutu).
+test('lekce: platné pozice a správné tahy', () => {
+  const tables = { q: K.solve(['q']), r: K.solve(['r']) };
+  assert.deepEqual(Object.keys(KC.LESSONS).sort(), KC.VARIANTS.map(v => v.id).sort());
+  for (const [v, steps] of Object.entries(KC.LESSONS)) {
+    assert.ok(steps.length >= 2, v);
+    assert.ok(steps[steps.length - 1].task && steps[steps.length - 1].task.ok === 'mate', v + ': lekce končí matem');
+    const pieces = KC.VARIANTS.find(x => x.id === v).pieces.split('');
+    for (const st of steps) {
+      const c = new Chess();
+      assert.ok(c.load(st.fen) && c.turn() === 'w' && !c.in_check() && !c.game_over(), v + ' ' + st.fen);
+      const pcs = [];
+      c.board().forEach(row => row.forEach(p => { if (p && p.color === 'w' && p.type !== 'k') pcs.push(p.type); if (p && p.color === 'b') assert.equal(p.type, 'k'); }));
+      assert.equal(pcs.sort().join(''), pieces.slice().sort().join(''), v + ' ' + st.fen);
+      assert.ok(st.text && st.text.length > 20, v);
+      (st.mark || []).forEach(m => assert.match(m, /^[a-h][1-8]$/));
+      if (!st.task) continue;
+      assert.ok(st.task.done, v);
+      const moves = c.moves({ verbose: true });
+      const after = san => { const m = moves.find(x => x.san === san); assert.ok(m, v + ': ' + san + ' není legální v ' + st.fen); c.move(m); const r = { mate: c.in_checkmate(), stale: c.in_stalemate(), fen: c.fen(), escape: c.moves({ verbose: true }).some(x => x.captured) }; c.undo(); return r; };
+      if (st.task.ok === 'mate') { assert.ok(moves.some(m => after(m.san).mate), v + ': žádný mat v ' + st.fen); continue; }
+      for (const san of st.task.ok) {
+        const r = after(san);
+        assert.ok(!r.stale && !r.escape, v + ': ' + san + ' dá pat nebo figuru');
+        if (tables[v]) {
+          const t = tables[v], d = mv => { const x = after(mv.san); if (x.mate) return 0; const b = t.btm[indexOf(x.fen.replace(' b ', ' w '), [v])]; return b > 0 ? b - 1 : Infinity; };
+          const best = Math.min(...moves.map(d));
+          assert.ok(d(moves.find(m => m.san === san)) <= best + 1, v + ': ' + san + ' je pomalý v ' + st.fen);
+        }
+      }
+    }
+  }
+});
+
+// Tabulky v aplikaci: nejlepší tah podle moveValue odpovídá délce matu z tabulky
+test('tabulky v aplikaci: hodnota tahu pro bílého i černého', () => {
+  const KT = require('../app/src/main/assets/www/vyuka/koncovky-tabulky.js');
+  const res = KT.solve(['r']), rnd = lcg(11);
+  const board = c => { const b = new Array(64).fill(null); c.board().forEach((row, r) => row.forEach((p, f) => { if (p) b[f + (7 - r) * 8] = p; })); return b; };
+  assert.equal(KT.indexOf(board(new Chess('4k3/8/8/8/8/8/8/R3K3 w - - 0 1')), ['r']), idx('e1') | (idx('e8') << 6) | (idx('a1') << 12));
+  assert.equal(KT.indexOf(board(new Chess('4k3/8/8/8/8/8/8/4K3 w - - 0 1')), ['r']), -1, 'bez věže');
+  let checked = 0;
+  while (checked < 200) {
+    const i = Math.floor(rnd() * res.size), d = res.wtm[i];
+    if (!d) continue;
+    const c = new Chess(K.fen(i, ['r']));
+    const vals = c.moves({ verbose: true }).map(m => { c.move(m); const v = KT.moveValue(res, board(c), c.turn(), c.in_checkmate(), !!m.captured); c.undo(); return v; });
+    assert.equal(Math.min(...vals), d - 1, 'bílý: nejlepší tah zkrátí mat o tah');
+    // černý po nejlepším tahu bílého: nejdelší obrana je zase d - 1
+    const best = c.moves({ verbose: true })[vals.indexOf(d - 1)];
+    c.move(best);
+    if (!c.in_checkmate()) {
+      const bv = c.moves({ verbose: true }).map(m => { c.move(m); const v = KT.moveValue(res, board(c), c.turn(), c.in_checkmate(), !!m.captured); c.undo(); return v; });
+      assert.equal(Math.max(...bv), d - 1);
+    }
+    checked++;
+  }
 });

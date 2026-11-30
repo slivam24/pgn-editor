@@ -643,19 +643,26 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-vlci')).wins.wolves), { me: 1, pc: 0 });
   });
 
-  await step('matové koncovky: výběr materiálu, odpověď Stockfishe, nápověda, mat a hvězdy, pat, ztráta figury, 50 tahů', async page => {
+  await step('matové koncovky: úrovně, odpověď Stockfishe, nápověda, mat a hvězdy, rekord, pat, ztráta figury, 50 tahů', async page => {
     await open(page);
-    await click(page, 'menuBtn');
-    await page.$eval('[data-page=pgTeach]', e => e.click());
-    await page.$eval('#pgTeach [data-page=pgMates]', e => e.click());
-    await page.waitForFunction(() => document.querySelectorAll('#kcList .kc-var').length === 6, { timeout: 10000 });
-    assert.deepEqual(await page.$$eval('#kcList .kc-var b', e => e.map(x => x.textContent)), ['Dáma a věž', 'Dvě věže', 'Dáma', 'Věž', 'Dva střelci', 'Jezdec a střelec']);
-    await page.$eval('#kcList .kc-var[data-v="q"]', e => e.click());
-    assert.match(await text(page, 'puzTitle'), /Matové koncovky · Dáma/);
+    const openMates = async () => {
+      await click(page, 'menuBtn');
+      await page.$eval('[data-page=pgTeach]', e => e.click());
+      await page.$eval('#pgTeach [data-page=pgMates]', e => e.click());
+      await page.waitForFunction(() => document.querySelectorAll('#kcList .kc-var').length === 6, { timeout: 10000 });
+    };
+    await openMates();
+    assert.deepEqual(await page.$$eval('#kcList .kc-var .kc-head b', e => e.map(x => x.textContent)), ['Dáma a věž', 'Dvě věže', 'Dáma', 'Věž', 'Dva střelci', 'Jezdec a střelec']);
+    assert.deepEqual(await page.$$eval('#kcList .kc-var', e => e.map(x => x.querySelectorAll('.kc-lv').length)), [5, 5, 6, 7, 7, 7]);
+    assert.match(await page.$eval('#kcList .kc-var[data-v="q"] .dr-rule', e => e.textContent), /^0 \/ 18 ★ Úroveň 1: mat 1 tahem, úroveň 6: nejtěžší pozice, mat za 9 až 10 tahů\.$/);
+    // nejtěžší úroveň dámy
+    await page.$eval('#kcList .kc-var[data-v="q"] .kc-lv[data-lv="5"]', e => e.click());
+    assert.equal(await text(page, 'puzTitle'), 'Dáma · úroveň 6 z 6');
     assert.equal(await text(page, 'hraMid'), '1 z 50');
-    assert.match(await text(page, 'hraInfo'), /Nejkratší mat má (9|10)\stahů: ★★★ do 1[12], ★★ do 1[57] tahů/);
+    assert.match(await text(page, 'hraInfo'), /^Nejkratší mat má (9|10)\stahů: ★★★ do 1[12], ★★ do 1[57]\stahů\. Dámou/);
     assert.ok(await page.$eval('#hraLevels', e => e.hidden), 'bez obtížnosti');
-    assert.ok(await page.$eval('#hraHint', e => !e.hidden && !e.disabled));
+    assert.ok(await page.$eval('#hraHint', e => !e.hidden && !e.disabled && e.textContent === 'Nápověda'));
+    assert.ok(await page.$eval('#hraNav', e => e.hidden));
     const on = (page, cls) => page.$$eval('#board .' + cls, e => e.map(x => x.parentElement.dataset.sq));
     assert.equal((await on(page, 'p-wq')).length, 1);
     assert.equal((await on(page, 'p-bk')).length, 1);
@@ -664,52 +671,68 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     await tap(page, q);
     const to = await page.evaluate(q => { const h = hraState(); return KONCOVKY.legalMoves(h.pos).filter(m => KONCOVKY.name(m.from) === q).map(m => KONCOVKY.name(m.to)); }, q);
     assert.deepEqual((await page.$$eval('#board .sq .dot', e => e.map(x => x.parentElement.dataset.sq))).sort(), to.sort());
-    // tah, po kterém král nemůže sebrat dámu
     const safe = await page.evaluate((q, to) => to.find(t => { const h = hraState(), m = KONCOVKY.findMove(h.pos, KONCOVKY.idx(q), KONCOVKY.idx(t)), p = KONCOVKY.play(h.pos, m); return !KONCOVKY.legalMoves(p).some(x => x.capture) && !KONCOVKY.result(p); }), q, to);
     await tap(page, safe);
     await page.waitForFunction(() => hraState().moves.length === 2 && /Jsi na tahu/.test(document.getElementById('hraMsg').textContent), { timeout: 60000 });
-    assert.equal(await page.evaluate(() => hraState().engine), 'stockfish', 'černého krále hraje Stockfish');
+    assert.match(await page.evaluate(() => hraState().engine), /^(table|single)$/, 'u dámy hraje černý král podle přesné tabulky');
     assert.match(await text(page, 'hraInfo'), /^Počítač: K[a-h][1-8]$/);
     assert.equal(await text(page, 'hraMid'), '2 z 50');
-    // rozehrané cvičení vydrží znovunačtení
+    // rozehrané cvičení vydrží znovunačtení a je vidět u úrovně
     await open(page);
-    await click(page, 'menuBtn');
-    await page.$eval('[data-page=pgTeach]', e => e.click());
-    await page.$eval('#pgTeach [data-page=pgMates]', e => e.click());
-    await page.waitForFunction(() => /rozehráno/.test(document.querySelector('#kcList .kc-var[data-v="q"] small').textContent), { timeout: 10000 });
-    await page.$eval('#kcList .kc-var[data-v="q"]', e => e.click());
+    await openMates();
+    assert.match(await page.$eval('#kcList .kc-var[data-v="q"] .kc-lv[data-lv="5"]', e => e.className + ' ' + e.getAttribute('aria-label')), /playing.*rozehráno/);
+    await page.$eval('#kcList .kc-var[data-v="q"] .kc-lv[data-lv="5"]', e => e.click());
     assert.equal(await page.evaluate(() => hraState().moves.length), 2);
     assert.deepEqual(await on(page, 'p-wq'), [safe]);
     // nápověda: Stockfish ukáže tah, ubere hvězdu
     await click(page, 'hraHint');
     await page.waitForFunction(() => hraState().hint, { timeout: 60000 });
     assert.equal(await page.$$eval('#board .sq.hint', e => e.length), 2);
-    assert.match(await text(page, 'hraInfo'), /^Nápověda: Q[a-h][1-8]\+?\. Každá nápověda ubere hvězdu, zatím 1×\.$/);
+    assert.match(await text(page, 'hraInfo'), /^Nápověda: [KQ][a-h][1-8]\+?\. Každá nápověda ubere hvězdu, zatím 1×\.$/);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')).game.hints), 1);
-    // mat: hvězdy podle počtu tahů, nápověda jednu ubrala
+    // mat: hvězdy podle počtu tahů, nápověda jednu ubrala, rekord se s nápovědou nepočítá
     await page.evaluate(() => { hraState().pos = Object.assign(KONCOVKY.startPosition('k7/8/1K6/8/8/8/8/7Q w - - 0 1'), { n: 1 }); hraRedraw(); });
-    assert.equal(await page.$$eval('#board .sq.hint', e => e.length), 2, 'nápověda platí do dalšího tahu');
     await tap(page, 'h1'); await tap(page, 'h8');
     assert.equal(await text(page, 'hraMsg'), 'Mat! ★★☆');
     assert.match(await text(page, 'hraInfo'), /^Mat za 2\stahy\. Při nejlepší obraně jde mat dát za (9|10)\stahů\. Nápověda 1×\. Na tři hvězdy dej mat do 1[12] tahů bez nápovědy\.$/);
     assert.deepEqual(await page.$$eval('#board .sq.hint', e => e.map(x => x.dataset.sq)), ['a8'], 'zvýrazněný matovaný král');
-    assert.ok(await page.$eval('#hraHint', e => e.hidden));
+    assert.equal(await text(page, 'hraHint'), 'Ukázka');
     assert.equal(await text(page, 'hraAgain'), 'Zkusit znovu');
-    assert.equal(await text(page, 'hraNext'), 'Další pozice');
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')));
+    assert.equal(await text(page, 'hraNext'), 'Další pozice', 'nejtěžší úroveň nemá další');
+    let saved = await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')));
     assert.deepEqual(saved.best.q, { [saved.game.i]: 2 });
     assert.deepEqual(saved.mates, { q: 1 });
+    assert.deepEqual(saved.rec, {});
     assert.equal(saved.game.done, true);
-    // zkusit znovu: stejná pozice od začátku, bez nápověd
+    // ukázka: Stockfish matuje ze stejné výchozí pozice, tahy jdou listovat
+    await click(page, 'hraHint');
+    assert.equal(await text(page, 'hraHint'), 'Konec ukázky');
+    assert.ok(await page.$eval('#hraNav', e => !e.hidden));
+    await page.waitForFunction(() => hraState().demo.line.length >= 3, { timeout: 60000 });
+    await click(page, 'hraPrev');
+    await page.waitForFunction(() => hraState().demo.ply < hraState().demo.line.length - 1);
+    assert.match(await text(page, 'hraInfo'), /Listuj šipkami/);
+    const shown = await on(page, 'p-wq');
+    assert.notDeepEqual(shown, ['h8'], 'ukázka ukazuje svou pozici');
+    await click(page, 'hraHint'); // konec ukázky
+    assert.ok(await page.$eval('#hraNav', e => e.hidden));
+    assert.equal(await text(page, 'hraMsg'), 'Mat! ★★☆');
+    // zkusit znovu: stejná pozice od začátku, bez nápověd; mat bez nápovědy je rekord
     await click(page, 'hraAgain');
     assert.equal(await page.evaluate(() => hraState().moves.length), 0);
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')).game.i), saved.game.i);
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')).game.hints), 0);
+    saved = await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')));
+    assert.equal(saved.game.hints, 0);
+    await page.evaluate(() => { hraState().pos = Object.assign(KONCOVKY.startPosition('k7/8/1K6/8/8/8/8/7Q w - - 0 1'), { n: 3 }); hraRedraw(); });
+    await tap(page, 'h1'); await tap(page, 'h8');
+    assert.equal(await text(page, 'hraMsg'), 'Výborně, mat! ★★★');
+    assert.equal(await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('pgn-koncovky')); return d.rec.q[d.game.i]; }), 4);
+    await click(page, 'hraAgain');
+    assert.match(await text(page, 'hraInfo'), /Tvůj rekord: 4\stahy\./);
     // pat
     await page.evaluate(() => { hraState().pos = KONCOVKY.startPosition('k7/8/1K6/8/8/8/8/2Q5 w - - 0 1'); hraRedraw(); });
     await tap(page, 'c1'); await tap(page, 'c7');
     assert.equal(await text(page, 'hraMsg'), 'Pat, to je remíza.');
-    assert.match(await text(page, 'hraInfo'), /nemá kam táhnout, ale není v šachu/);
+    assert.match(await text(page, 'hraInfo'), /nemá kam táhnout, ale není v šachu.*Ukázka předvede/);
     // další pozice je jiná než předchozí
     await click(page, 'hraNext');
     assert.notEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')).game.i), saved.game.i);
@@ -726,11 +749,73 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     assert.equal(await text(page, 'hraMid'), '50 z 50');
     await tap(page, 'h1'); await tap(page, 'h2');
     assert.equal(await text(page, 'hraMsg'), '50 tahů bez matu, to je remíza.');
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')).mates.q), 1, 'remíza se mezi maty nepočítá');
-    // Ukončit vrátí na stránku koncovek se statistikou
+    // úroveň 1: mat 1 tahem, po třech hvězdách jde dál o úroveň
     await click(page, 'hraEnd');
     assert.ok(await page.$eval('#pgMates', e => !e.hidden));
-    assert.match(await page.$eval('#kcList .kc-var[data-v="q"] small', e => e.textContent), /^mat v 1 z 40 pozic$/);
+    assert.match(await page.$eval('#kcList .kc-var[data-v="q"] .dr-rule', e => e.textContent), /^3 \/ 18 ★/);
+    await page.$eval('#kcList .kc-var[data-v="q"] .kc-lv[data-lv="0"]', e => e.click());
+    assert.equal(await text(page, 'puzTitle'), 'Dáma · úroveň 1 z 6');
+    assert.match(await text(page, 'hraInfo'), /^Nejkratší mat má 1\stah: ★★★ do 3\stahů\.$/);
+    const mate = await page.evaluate(() => { const h = hraState(), m = KONCOVKY.legalMoves(h.pos).find(x => (r => r && r.reason === 'mate')(KONCOVKY.result(KONCOVKY.play(h.pos, x)))); return [KONCOVKY.name(m.from), KONCOVKY.name(m.to)]; });
+    await tap(page, mate[0]); await tap(page, mate[1]);
+    assert.equal(await text(page, 'hraMsg'), 'Výborně, mat! ★★★');
+    assert.equal(await text(page, 'hraNext'), 'Další úroveň');
+    await click(page, 'hraNext');
+    assert.equal(await text(page, 'puzTitle'), 'Dáma · úroveň 2 z 6');
+    assert.match(await text(page, 'hraInfo'), /^Nejkratší mat má 2\stahy/);
+    // u dvou figur hraje černého krále Stockfish
+    await click(page, 'hraEnd');
+    await page.$eval('#kcList .kc-var[data-v="bn"] .kc-lv[data-lv="6"]', e => e.click());
+    const bmv = await page.evaluate(() => { const h = hraState(), ms = KONCOVKY.legalMoves(h.pos).filter(m => { const p = KONCOVKY.play(h.pos, m); return KONCOVKY.legalMoves(p).length > 1 && !KONCOVKY.legalMoves(p).some(x => x.capture) && !KONCOVKY.result(p); }); return [KONCOVKY.name(ms[0].from), KONCOVKY.name(ms[0].to)]; });
+    await tap(page, bmv[0]); await tap(page, bmv[1]);
+    await page.waitForFunction(() => hraState().moves.length === 2, { timeout: 60000 });
+    assert.equal(await page.evaluate(() => hraState().engine), 'stockfish');
+  });
+
+  await step('matové koncovky: lekce Jak na to, špatný tah, ukázání tahu, přechod do cvičení', async page => {
+    await open(page);
+    await click(page, 'menuBtn');
+    await page.$eval('[data-page=pgTeach]', e => e.click());
+    await page.$eval('#pgTeach [data-page=pgMates]', e => e.click());
+    await page.waitForFunction(() => document.querySelectorAll('#kcList .kc-var').length === 6, { timeout: 10000 });
+    await page.$eval('#kcList .kc-var[data-v="rr"] .kc-learn', e => e.click());
+    assert.equal(await text(page, 'puzTitle'), 'Jak na to · Dvě věže · 1 z 4');
+    assert.equal(await text(page, 'hraMsg'), 'Najdi správný tah.');
+    assert.match(await text(page, 'hraInfo'), /^Věž na a4 hlídá celou čtvrtou řadu/);
+    assert.ok(await page.$eval('#hraScore', e => e.hidden), 'v lekci není počítadlo');
+    assert.deepEqual((await page.$$eval('#board .sq.hint', e => e.map(x => x.dataset.sq))).sort(), ['a4', 'b4', 'c4', 'd4', 'e4', 'f4', 'g4', 'h4']);
+    assert.ok(await page.$eval('#hraAgain', e => e.hidden), 'na prvním kroku není Zpět');
+    // špatný tah se nezahraje
+    await tap(page, 'b1'); await tap(page, 'b3');
+    assert.equal(await text(page, 'hraMsg'), 'Tenhle tah ne, zkus jiný.');
+    assert.deepEqual(await page.$$eval('#board .p-wr', e => e.map(x => x.parentElement.dataset.sq).sort()), ['a4', 'b1']);
+    // správný tah
+    await tap(page, 'b1'); await tap(page, 'b5');
+    assert.equal(await text(page, 'hraMsg'), 'Správně!');
+    assert.equal(await page.evaluate(() => hraState().moves.length), 1, 'počítač v lekci netáhne');
+    assert.equal(await text(page, 'hraNext'), 'Dál');
+    await click(page, 'hraNext');
+    assert.equal(await text(page, 'puzTitle'), 'Jak na to · Dvě věže · 2 z 4');
+    assert.equal(await text(page, 'hraAgain'), 'Zpět');
+    // ukázat tah
+    await click(page, 'hraHint');
+    assert.equal(await text(page, 'hraMsg'), 'Správný tah je zvýrazněný.');
+    assert.deepEqual((await page.$$eval('#board .sq.hint', e => e.map(x => x.dataset.sq))).sort(), ['a4', 'a6']);
+    await tap(page, 'a4'); await tap(page, 'a6');
+    await click(page, 'hraNext');
+    // krok 3: odvést věž, víc správných tahů
+    await tap(page, 'g6'); await tap(page, 'b6');
+    assert.equal(await text(page, 'hraMsg'), 'Správně!');
+    await click(page, 'hraNext');
+    // krok 4: mat, pak rovnou cvičení na úrovni 1
+    await tap(page, 'a6'); await tap(page, 'a8');
+    assert.equal(await text(page, 'hraMsg'), 'Správně!');
+    assert.equal(await text(page, 'hraNext'), 'Zkusit cvičení');
+    await click(page, 'hraNext');
+    assert.equal(await text(page, 'puzTitle'), 'Dvě věže · úroveň 1 z 5');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')).lessons.rr), true);
+    await click(page, 'hraEnd');
+    assert.match(await page.$eval('#kcList .kc-var[data-v="rr"] .kc-learn', e => e.textContent), /^✓ Jak na to$/);
   });
 
   await step('nepovedené uložení do paměti telefonu se ohlásí', async page => {
