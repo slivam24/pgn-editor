@@ -8,7 +8,9 @@
 // Podle pravidel cvičení je ztráta figury neúspěch: pozice, kde černý král může sebrat figuru,
 // se nepočítá jako vyhraná (černý tím unikne). Pat je remíza.
 // Výběr pozic: u jezdce se střelcem mat nejvýš do 20 tahů, u ostatních nejtěžší nebo skoro nejtěžší
-// pozice. Bílý je na tahu, černý král není v šachu a žádná bílá figura nestojí vedle něj.
+// pozice (40 pro každou variantu, poslední úroveň). Pro nižší úrovně (mat 1 tahem, za 2 tahy…, rozsahy
+// jsou ve vyuka/koncovky.js) se vybere po 10 pozicích a zapíšou se za nejtěžší, takže čísla pozic
+// z dřívějších verzí platí dál. Bílý je na tahu, černý král není v šachu a žádná bílá figura nestojí vedle něj.
 // Pozice se vybírají náhodně s pevným semínkem, takže každé spuštění dá stejnou sbírku.
 // Jako modul (require) nabízí solve() pro zkoušky.
 const fs = require('fs');
@@ -165,19 +167,23 @@ function fen(idx, pieces) {
   return rows.join('/') + ' w - - 0 1';
 }
 
-// Varianty cvičení: materiál bílého a rozsah délky matu pro výběr pozic (od, do; null = nejdelší mat)
+// Varianty cvičení v pořadí sbírky: materiál bílého a úrovně (rozsahy délky matu) z vyuka/koncovky.js
+const LEVELS = {};
+require('../app/src/main/assets/www/vyuka/koncovky.js').VARIANTS.forEach(v => { LEVELS[v.id] = v.levels; });
 const VARIANTS = [
-  { id: 'q', name: 'Dáma', pieces: ['q'], from: -1 },
-  { id: 'r', name: 'Věž', pieces: ['r'], from: -1 },
-  { id: 'rr', name: 'Dvě věže', pieces: ['r', 'r'], from: -1 },
-  { id: 'qr', name: 'Dáma a věž', pieces: ['q', 'r'], from: -1 },
-  { id: 'bb', name: 'Dva střelci', pieces: ['b', 'b'], from: -1 },
-  { id: 'bn', name: 'Jezdec a střelec', pieces: ['b', 'n'], from: 17, to: 20 }
-];
-const PER_VARIANT = 40;
+  { id: 'q', name: 'Dáma', pieces: ['q'] },
+  { id: 'r', name: 'Věž', pieces: ['r'] },
+  { id: 'rr', name: 'Dvě věže', pieces: ['r', 'r'] },
+  { id: 'qr', name: 'Dáma a věž', pieces: ['q', 'r'] },
+  { id: 'bb', name: 'Dva střelci', pieces: ['b', 'b'] },
+  { id: 'bn', name: 'Jezdec a střelec', pieces: ['b', 'n'] }
+].map(v => Object.assign(v, { levels: LEVELS[v.id] }));
+const PER_VARIANT = 40, PER_LEVEL = 10;
+const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
-function pick(v, res, rnd) {
-  const n = v.pieces.length, lo = v.from < 0 ? res.max + v.from : v.from, hi = v.to || res.max;
+// Náhodný výběr count pozic s délkou matu lo až hi
+function pick(v, res, rnd, lo, hi, count) {
+  const n = v.pieces.length;
   const cand = [];
   for (let idx = 0; idx < res.size; idx++) {
     const d = res.wtm[idx];
@@ -190,7 +196,7 @@ function pick(v, res, rnd) {
   }
   // náhodný výběr s pevným semínkem (Fisher–Yates na začátku pole)
   const out = [];
-  for (let k = 0; k < Math.min(PER_VARIANT, cand.length); k++) {
+  for (let k = 0; k < Math.min(count, cand.length); k++) {
     const j = k + Math.floor(rnd() * (cand.length - k));
     [cand[k], cand[j]] = [cand[j], cand[k]];
     out.push({ fen: fen(cand[k], v.pieces), dtm: res.wtm[cand[k]] });
@@ -199,8 +205,7 @@ function pick(v, res, rnd) {
 }
 
 if (require.main === module) {
-  let seed = 20261123;
-  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const rnd = seeded(20261123); // nejtěžší pozice; nižší úrovně mají vlastní semínko pro každou variantu
   const lines = [
     '# Matové koncovky: výchozí pozice pro výuku. Vytváří tools/koncovky.js, ručně neupravovat.',
     '# Řádek: varianta|FEN|nejkratší mat při nejlepší obraně (tahy bílého)',
@@ -212,9 +217,17 @@ if (require.main === module) {
     const res = solve(v.pieces);
     let won = 0;
     for (let i = 0; i < res.size; i++) if (res.wtm[i]) won++;
-    const sel = pick(v, res, rnd);
+    const top = v.levels[v.levels.length - 1];
+    const sel = pick(v, res, rnd, top[0], top[1], PER_VARIANT);
     lines.push('# ' + v.id + ': ' + v.name + ', nejdelší mat ' + res.max + ', vybráno ' + sel.positions.length + ' z ' + sel.candidates + ' pozic s matem za ' + sel.lo + (sel.hi > sel.lo ? ' až ' + sel.hi : '') + ' tahů');
     sel.positions.forEach(p => body.push(v.id + '|' + p.fen + '|' + p.dtm));
+    const lrnd = seeded(20261130 + VARIANTS.indexOf(v)), counts = [];
+    for (const [lo, hi] of v.levels.slice(0, -1)) {
+      const l = pick(v, res, lrnd, lo, hi, PER_LEVEL);
+      l.positions.sort((a, b) => a.dtm - b.dtm || (a.fen < b.fen ? -1 : 1)).forEach(p => body.push(v.id + '|' + p.fen + '|' + p.dtm));
+      counts.push(lo + (hi > lo ? '-' + hi : '') + ': ' + l.positions.length + ' z ' + l.candidates);
+    }
+    lines.push('#   nižší úrovně (mat za tahů: vybráno z kandidátů) ' + counts.join(', '));
     process.stderr.write(v.id + ': nejdelší mat ' + res.max + ', vyhraných pozic ' + won + ', ' + ((Date.now() - t) / 1000).toFixed(1) + ' s\n');
   }
   const out = path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'www', 'vyuka', 'koncovky.txt');
@@ -222,4 +235,4 @@ if (require.main === module) {
   process.stderr.write('zapsáno ' + body.length + ' pozic do ' + path.relative(process.cwd(), out) + '\n');
 }
 
-module.exports = { solve, fen, VARIANTS, name };
+module.exports = { solve, fen, VARIANTS, name, pick };
