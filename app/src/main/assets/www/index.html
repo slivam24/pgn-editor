@@ -1264,6 +1264,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
             <li>Lekce Jak na to pro každý materiál: krátká řada pozic s vysvětlením (schody dvěma figurami, dáma o skok jezdce od krále, opozice králů u věže, zeď ze střelců, správný roh a W manévr u jezdce se střelcem). V každém kroku se hledá správný tah, špatný se nezahraje.</li>
             <li>Ukázka: po skončení cvičení počítač předvede, jak se ze stejné pozice dává mat. Tahy jde listovat šipkami.</li>
             <li>Osobní rekord v počtu tahů u každé pozice (mat bez nápovědy). Při novém rekordu to aplikace řekne.</li>
+            <li>Počítač v matových koncovkách odpovídá rychleji: asi za čtvrt sekundy místo půl. U dámy a věže hraje černý král podle přesných tabulek, které aplikace spočítá při otevření stránky, takže se brání dokonale a hned. U dvou figur přemýšlí Stockfish kratší dobu, obrana je podle měření stejně dobrá. Stockfish se spouští předem, první tah tak nečeká na start.</li>
           </ul>
         </section>
         <section>
@@ -1684,6 +1685,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
 <script src="trenink/pesci-engine.js"></script>
 <script src="trenink/vlci.js"></script>
 <script src="trenink/vlci-engine.js"></script>
+<script src="vyuka/koncovky-tabulky.js"></script>
 <script src="vyuka/koncovky.js"></script>
 <script>
 (function () {
@@ -2962,7 +2964,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
         h.engine = 'main';
       } else h.engine = 'worker';
     }
-    const wait = 450 - (Date.now() - t0); // ať je tah počítače vidět, i když ho má hned
+    const wait = (g.minWait || 450) - (Date.now() - t0); // ať je tah počítače vidět, i když ho má hned
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     if (id !== hraJob || hra !== h) return;
     h.thinking = false;
@@ -3127,12 +3129,16 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   /* ---------- Výuka: matové koncovky ---------- */
   // Pravidla cvičení, úrovně a lekce jsou ve vyuka/koncovky.js, výchozí pozice s délkou nejkratšího
   // matu ve vyuka/koncovky.txt (vytváří tools/koncovky.js). Hráč má bílé figury, černého krále hraje
-  // Stockfish a brání se co nejdéle. Když Stockfish nejde spustit, táhne jednodušší náhradní obrana
-  // z koncovky.js. Nápověda ukáže nejlepší tah od Stockfishe a ubere hvězdu. Po skončení může
+  // Stockfish a brání se co nejdéle. U dámy a věže se místo něj použijí přesné tabulky (vyuka/
+  // koncovky-tabulky.js, spočítají se v samostatném vlákně při otevření stránky): obrana je dokonalá
+  // a okamžitá. Když Stockfish nejde spustit, táhne jednodušší náhradní obrana z koncovky.js. Nápověda ukáže nejlepší tah od Stockfishe a ubere hvězdu. Po skončení může
   // počítač předvést, jak se ze stejné pozice dává mat (ukázka, listuje se tlačítky).
   const KC = window.KONCOVKY;
   const KC_KEY = 'pgn-koncovky';
-  const KC_THINK_MS = 300, KC_HINT_MS = 1500, KC_DEMO_MS = 800;
+  // Čas Stockfishe na tah (ms). Obrana se 200 ms je podle měření proti přesným tabulkám stejně dobrá
+  // jako s 300 ms; celá odpověď počítače trvá aspoň KC_MIN_WAIT, aby byl tah vidět.
+  const KC_THINK_MS = 200, KC_HINT_MS = 1500, KC_DEMO_MS = 800, KC_MIN_WAIT = 250;
+  const KT = window.KONCOVKY_TABULKY, KC_TABLES = { q: ['q'], r: ['r'] };
   // Uložený stav: vybraná varianta a úroveň každé varianty, nejlepší hvězdy pro každou pozici
   // (best[varianta][číslo pozice]), osobní rekord v počtu tahů (rec, jen maty bez nápovědy), počty matů,
   // poslední pozice každé úrovně, dokončené lekce a rozehrané nebo poslední cvičení { v, i, moves, hints, done }
@@ -3188,6 +3194,53 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     }
     return kcCache.b;
   }
+  // Přesné tabulky dámy a věže: počítají se ve vlákně (Web Worker), bez něj tady. kcTable vrátí
+  // hotovou tabulku, nebo null a výpočet spustí.
+  const kcTables = {};
+  function kcTable(v) {
+    const t = kcTables[v];
+    if (t) return t.res || null;
+    if (!KC_TABLES[v]) return null;
+    const entry = kcTables[v] = { res: null };
+    entry.ready = (async () => {
+      let w = null;
+      try {
+        const src = await fetch('vyuka/koncovky-tabulky.js').then(r => { if (!r.ok) throw new Error(); return r.text(); });
+        const main = 'self.onmessage = function (e) { var r = self.KONCOVKY_TABULKY.solve(e.data); self.postMessage({ wtm: r.wtm, btm: r.btm, max: r.max }, [r.wtm.buffer, r.btm.buffer]); };';
+        w = new Worker(URL.createObjectURL(new Blob([src + '\n;\n' + main], { type: 'text/javascript' })));
+        const r = await new Promise((res, rej) => { w.onmessage = e => res(e.data); w.onerror = e => { if (e && e.preventDefault) e.preventDefault(); rej(e); }; w.postMessage(KC_TABLES[v]); });
+        entry.res = Object.assign(r, { pieces: KC_TABLES[v] });
+      } catch (e) {
+        await new Promise(res => setTimeout(res, 50));
+        entry.res = KT.solve(KC_TABLES[v]);
+      }
+      if (w) w.terminate();
+    })();
+    return null;
+  }
+  // Nejlepší tah podle tabulky (bílý co nejrychlejší mat, černý co nejdelší obrana, mezi stejně
+  // dobrými náhodně). null, když tabulka ještě není, nebo bílý podle ní nevyhrává.
+  function kcTableMove(v, pos) {
+    const res = kcTable(v);
+    if (!res) return null;
+    const c = new Chess(pos.fen), white = c.turn() === 'w';
+    let best = [], bestVal = white ? Infinity : -Infinity;
+    for (const m of c.moves({ verbose: true })) {
+      c.move(m);
+      const b = new Array(64).fill(null);
+      c.board().forEach((row, r) => row.forEach((p, f) => { if (p) b[f + (7 - r) * 8] = p; }));
+      const val = KT.moveValue(res, b, c.turn(), c.in_checkmate(), !!m.captured);
+      c.undo();
+      if (white ? val < bestVal : val > bestVal) { bestVal = val; best = [m]; } else if (val === bestVal) best.push(m);
+    }
+    if (!best.length || (white && bestVal === Infinity)) return null;
+    const m = best[Math.floor(Math.random() * best.length)];
+    return { from: KC.idx(m.from), to: KC.idx(m.to) };
+  }
+  // Předem spustí Stockfish a tabulky, ať první tah počítače nečeká na start
+  function kcWarmUp(v) {
+    if (KC_TABLES[v]) kcTable(v); else engineLoad().catch(() => {});
+  }
   // Nejlepší tah ze Stockfishe (UCI), null když motor nejde spustit nebo hledání někdo přerušil
   async function kcEngine(fen, movetime) {
     try {
@@ -3215,7 +3268,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       const cur = d.line[d.line.length - 1].pos, r = KC.result(cur);
       if (r) { d.done = r; break; }
       const t0 = Date.now();
-      const m = KC.fromUci(await kcEngine(cur.fen, cur.turn === 'w' ? KC_DEMO_MS : KC_THINK_MS));
+      const m = kcTableMove(kcData.game.v, cur) || KC.fromUci(await kcEngine(cur.fen, cur.turn === 'w' ? KC_DEMO_MS : KC_THINK_MS));
       if (hra !== h || h.demo !== d) return;
       const mv = m && KC.findMove(cur, m.from, m.to);
       if (!mv) { d.done = { reason: 'error' }; break; }
@@ -3249,6 +3302,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
         gm = kcData.game = { v, i: kcPick(v, lv), moves: [], hints: 0, done: false };
         kcSave();
       }
+      kcWarmUp(gm.v);
       return { me: 'w', pos: KC.startPosition(kcPositions[gm.v][gm.i].fen), moves: gm.moves };
     },
     save(h) { const gm = kcData.game; if (gm) { gm.moves = h.moves.slice(); gm.done = !!h.over; } kcSave(); },
@@ -3256,7 +3310,14 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     // po matu, patu a ztrátě figury se zvýrazní černý král
     endHint: (h, i) => h.over.r.reason !== 'fifty' && (p => !!p && p.color === 'b' && p.type === 'k')(kcBoard(h.pos)[i]),
     view: h => h.demo ? h.demo.line[h.demo.ply] : null,
+    minWait: KC_MIN_WAIT,
     async think(h) {
+      const legal = KC.legalMoves(h.pos);
+      if (legal.length === 1) return { move: legal[0], engine: 'single' }; // jediný tah, není co počítat
+      const v = kcData.game.v;
+      if (KC_TABLES[v] && !kcTable(v)) await Promise.race([kcTables[v].ready, new Promise(res => setTimeout(res, 3000))]); // tabulka se ještě počítá
+      const t = kcTableMove(v, h.pos);
+      if (t) return { move: t, engine: 'table' };
       const m = KC.fromUci(await kcEngine(h.pos.fen, KC_THINK_MS));
       if (m && KC.findMove(h.pos, m.from, m.to)) return { move: m, engine: 'stockfish' };
       return { move: KC.defend(h.pos.fen), engine: 'main' };
@@ -3337,7 +3398,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   async function kcHint(h) {
     const fen = h.pos.fen;
     h.hintWait = true; hraPanel();
-    const m = KC.fromUci(await kcEngine(fen, KC_HINT_MS));
+    const m = kcTableMove(kcData.game.v, h.pos) || KC.fromUci(await kcEngine(fen, KC_HINT_MS));
     h.hintWait = false;
     if (hra !== h || h.pos.fen !== fen) return; // mezitím tah nebo jiné cvičení
     const mv = m && KC.findMove(h.pos, m.from, m.to);
@@ -3414,6 +3475,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     }
     box.innerHTML = '';
     const gm = kcData.game;
+    kcWarmUp(kcData.v);
     KC.VARIANTS.forEach(v => {
       const card = document.createElement('div');
       card.className = 'kc-var' + (v.id === kcData.v ? ' cur' : ''); card.dataset.v = v.id;

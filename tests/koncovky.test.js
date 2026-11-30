@@ -255,3 +255,28 @@ test('lekce: platné pozice a správné tahy', () => {
     }
   }
 });
+
+// Tabulky v aplikaci: nejlepší tah podle moveValue odpovídá délce matu z tabulky
+test('tabulky v aplikaci: hodnota tahu pro bílého i černého', () => {
+  const KT = require('../app/src/main/assets/www/vyuka/koncovky-tabulky.js');
+  const res = KT.solve(['r']), rnd = lcg(11);
+  const board = c => { const b = new Array(64).fill(null); c.board().forEach((row, r) => row.forEach((p, f) => { if (p) b[f + (7 - r) * 8] = p; })); return b; };
+  assert.equal(KT.indexOf(board(new Chess('4k3/8/8/8/8/8/8/R3K3 w - - 0 1')), ['r']), idx('e1') | (idx('e8') << 6) | (idx('a1') << 12));
+  assert.equal(KT.indexOf(board(new Chess('4k3/8/8/8/8/8/8/4K3 w - - 0 1')), ['r']), -1, 'bez věže');
+  let checked = 0;
+  while (checked < 200) {
+    const i = Math.floor(rnd() * res.size), d = res.wtm[i];
+    if (!d) continue;
+    const c = new Chess(K.fen(i, ['r']));
+    const vals = c.moves({ verbose: true }).map(m => { c.move(m); const v = KT.moveValue(res, board(c), c.turn(), c.in_checkmate(), !!m.captured); c.undo(); return v; });
+    assert.equal(Math.min(...vals), d - 1, 'bílý: nejlepší tah zkrátí mat o tah');
+    // černý po nejlepším tahu bílého: nejdelší obrana je zase d - 1
+    const best = c.moves({ verbose: true })[vals.indexOf(d - 1)];
+    c.move(best);
+    if (!c.in_checkmate()) {
+      const bv = c.moves({ verbose: true }).map(m => { c.move(m); const v = KT.moveValue(res, board(c), c.turn(), c.in_checkmate(), !!m.captured); c.undo(); return v; });
+      assert.equal(Math.max(...bv), d - 1);
+    }
+    checked++;
+  }
+});

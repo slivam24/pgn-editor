@@ -674,7 +674,7 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     const safe = await page.evaluate((q, to) => to.find(t => { const h = hraState(), m = KONCOVKY.findMove(h.pos, KONCOVKY.idx(q), KONCOVKY.idx(t)), p = KONCOVKY.play(h.pos, m); return !KONCOVKY.legalMoves(p).some(x => x.capture) && !KONCOVKY.result(p); }), q, to);
     await tap(page, safe);
     await page.waitForFunction(() => hraState().moves.length === 2 && /Jsi na tahu/.test(document.getElementById('hraMsg').textContent), { timeout: 60000 });
-    assert.equal(await page.evaluate(() => hraState().engine), 'stockfish', 'černého krále hraje Stockfish');
+    assert.match(await page.evaluate(() => hraState().engine), /^(table|single)$/, 'u dámy hraje černý král podle přesné tabulky');
     assert.match(await text(page, 'hraInfo'), /^Počítač: K[a-h][1-8]$/);
     assert.equal(await text(page, 'hraMid'), '2 z 50');
     // rozehrané cvičení vydrží znovunačtení a je vidět u úrovně
@@ -763,6 +763,13 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     await click(page, 'hraNext');
     assert.equal(await text(page, 'puzTitle'), 'Dáma · úroveň 2 z 6');
     assert.match(await text(page, 'hraInfo'), /^Nejkratší mat má 2\stahy/);
+    // u dvou figur hraje černého krále Stockfish
+    await click(page, 'hraEnd');
+    await page.$eval('#kcList .kc-var[data-v="bn"] .kc-lv[data-lv="6"]', e => e.click());
+    const bmv = await page.evaluate(() => { const h = hraState(), ms = KONCOVKY.legalMoves(h.pos).filter(m => { const p = KONCOVKY.play(h.pos, m); return KONCOVKY.legalMoves(p).length > 1 && !KONCOVKY.legalMoves(p).some(x => x.capture) && !KONCOVKY.result(p); }); return [KONCOVKY.name(ms[0].from), KONCOVKY.name(ms[0].to)]; });
+    await tap(page, bmv[0]); await tap(page, bmv[1]);
+    await page.waitForFunction(() => hraState().moves.length === 2, { timeout: 60000 });
+    assert.equal(await page.evaluate(() => hraState().engine), 'stockfish');
   });
 
   await step('matové koncovky: lekce Jak na to, špatný tah, ukázání tahu, přechod do cvičení', async page => {

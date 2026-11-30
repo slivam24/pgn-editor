@@ -85,7 +85,8 @@ Při sestavení v počítači (Android Studio, **Build > Generate App Bundles or
 | `app/src/main/assets/www/trenink/vlci.js` | Trénink vlci a ovečka: pravidla hry (tahy po bílých polích, výchozí postavení, konec hry) |
 | `app/src/main/assets/www/trenink/vlci-engine.js` | Počítačový soupeř pro vlky a ovečku: hru prohledá vždy do konce, úrovně Normální (dělá chyby) a Dokonalá |
 | `tools/pesci-analyza.js` | Analýza pěšců proti pěšcům: teoretický výsledek při dokonalé hře pro každou dvojici počtů pěšců a co z toho plyne pro sérii kol. Výsledky jsou v `tools/pesci-analyza.md`, rozpracovaný výpočet v `tools/pesci-analyza.json` |
-| `tools/koncovky.js` | Matové koncovky: přesná délka matu pro všechny pozice (zpětná analýza) a výběr výchozích pozic do `vyuka/koncovky.txt`: 40 nejtěžších a po 10 pro každou nižší úroveň. Nové pozice se přidávají za starší, aby uložený postup dětí platil dál |
+| `tools/koncovky.js` | Matové koncovky: přesná délka matu pro všechny pozice (výpočet z `vyuka/koncovky-tabulky.js`) a výběr výchozích pozic do `vyuka/koncovky.txt`: 40 nejtěžších a po 10 pro každou nižší úroveň. Nové pozice se přidávají za starší, aby uložený postup dětí platil dál |
+| `app/src/main/assets/www/vyuka/koncovky-tabulky.js` | Matové koncovky: výpočet přesné délky matu (zpětná analýza). Používá ho nástroj `tools/koncovky.js` i aplikace, která si tabulky dámy a věže spočítá sama a černý král podle nich hraje dokonalou obranu |
 | `app/src/main/assets/www/vyuka/koncovky.js` | Výuka matových koncovek: pravidla cvičení (počítadlo 50 tahů, mat, pat, ztráta figury), úrovně podle délky matu, lekce Jak na to, hvězdy a náhradní obrana černého krále, když Stockfish nejde spustit. Černého krále jinak hraje Stockfish |
 | `app/src/main/assets/www/vyuka/koncovky.txt` | Sbírka výchozích pozic pro matové koncovky s délkou nejkratšího matu, vytváří ji `tools/koncovky.js` |
 | `play/` | podklady pro Google Play (texty, ikona, snímky, zásady soukromí) |
