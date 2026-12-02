@@ -34,6 +34,7 @@
   --accent-fg: #ffffff;
   --accent-soft: #e2efe7;
   --warn: #a8461f;
+  --star: #8a6400;
   --sq-light: #eeeed2;
   --sq-dark: #769656;
   --sq-sel: #f6f669;
@@ -45,13 +46,13 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #141a17; --surface: #1d2521; --fg: #e4ebe6; --muted: #98a69d; --line: #33403a;
-    --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d;
+    --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d; --star: #c58f00;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #141a17; --surface: #1d2521; --fg: #e4ebe6; --muted: #98a69d; --line: #33403a;
-  --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d;
+  --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d; --star: #c58f00;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -266,7 +267,7 @@ body.puzzle .app > .col + .col { display: none !important; }
 .dr-rule { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.35; }
 .dr-levels { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
 .dr-levels .btn { padding: 6px 0; display: grid; gap: 1px; justify-items: center; min-height: 0; font-size: 15px; }
-.dr-levels .btn small { font-size: 10px; letter-spacing: -1px; color: #c58f00; min-height: 1em; }
+.dr-levels .btn small { font-size: 12px; line-height: 1.1; color: var(--star); min-height: 1.1em; white-space: nowrap; }
 .dr-levels .btn.done { border-color: var(--accent); }
 /* Trénink: pěšci proti pěšcům */
 .pw-score { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 6px 10px; }
@@ -302,7 +303,8 @@ body.puzzle .app > .col + .col { display: none !important; }
 .kc-pcs .piece + .piece { margin-left: -9px; }
 .kc-head b { font-size: 16px; min-width: 0; flex: 1; }
 .kc-head .kc-learn { flex: none; }
-.kc-got { font-family: var(--font-mono); font-weight: 600; color: #c58f00; margin-right: 4px; white-space: nowrap; }
+.dr-head small.dr-stars, .kc-head .dr-stars { margin-left: auto; color: var(--star); font-family: var(--font-mono); font-weight: 600; font-size: 13px; white-space: nowrap; flex: none; }
+.kc-learn-row { display: flex; }
 .kc-levels { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .kc-levels .btn.playing { box-shadow: inset 0 0 0 2px var(--accent); }
 .hra-nav { justify-content: center; }
@@ -310,6 +312,8 @@ body.puzzle .app > .col + .col { display: none !important; }
 .lv-card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 12px 14px; display: grid; gap: 4px; margin-bottom: 4px; }
 .lv-main { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .lv-label { color: var(--muted); font-size: 14px; }
+.lv-go { display: grid; gap: 8px; }
+.lv-num[hidden] { display: none; }
 .lv-num { font-size: 28px; font-weight: 600; font-family: var(--font-mono); }
 .lv-stats { margin: 0; font-size: 13.5px; color: var(--muted); }
 .lv-themes { display: grid; gap: 2px; font-size: 13.5px; margin: 4px 0 8px; }
@@ -376,7 +380,8 @@ body.editing .engine { display: none !important; }
 .eng-head .ev { font-family: var(--font-mono); font-weight: 600; font-size: 17px; min-width: 64px; }
 .eng-head { height: 40px; }
 .eng-head .eng-info { flex: 1; min-width: 0; font-size: 13px; line-height: 1.3; max-height: 2.6em; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-button.btn.small { min-height: 34px; padding: 4px 10px; font-size: 13px; flex: none; }
+button.btn.small { position: relative; min-height: 34px; padding: 4px 10px; font-size: 13px; flex: none; }
+button.btn.small::after { content: ""; position: absolute; inset: -5px 0; }
 .eng-lines { display: grid; gap: 0; grid-auto-rows: 34px; }
 .eng-line { display: flex; gap: 8px; align-items: center; width: 100%; height: 34px; text-align: left; border: 0; border-top: 1px solid var(--line); background: none; color: var(--fg); font: inherit; padding: 0; cursor: pointer; min-width: 0; }
 .eng-line.empty { cursor: default; }
@@ -571,6 +576,7 @@ input, select, textarea { font: inherit; color: var(--fg); background: var(--bg)
 .date-row button.btn { min-height: 0; padding: 6px 10px; flex: none; }
 
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.actions[hidden] { display: none; }
 .note { font-size: 13px; color: var(--muted); margin: 0; }
 .msg { font-size: 14px; margin: 0; min-height: 1.2em; }
 .msg.err { color: var(--warn); }
@@ -961,7 +967,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       <button class="mi" type="button" data-page="pgMates"><svg class="mi-ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5v4M10 4.5h4"/><path d="M7.5 20.5l-1-7.5c2-1.5 3.5-3 5.5-6.5 2 3.5 3.5 5 5.5 6.5l-1 7.5z"/><path d="M5.5 20.5h13"/></svg><span class="mi-l">Matové koncovky<small>Mat dámou, věží, střelci i jezdcem a střelcem</small></span><svg class="mi-chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
       <div class="mgroup">Trénink: hry proti počítači</div>
       <button class="mi" type="button" data-page="pgPawns"><svg class="mi-ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6.5" r="3"/><path d="M9.5 10.5h5M10.2 10.5c0 3.2-1.4 5.3-3.2 6.8h10c-1.8-1.5-3.2-3.6-3.2-6.8M6 20.5h12"/></svg><span class="mi-l">Pěšci proti pěšcům<small>Hra jen s pěšci proti počítači</small></span><svg class="mi-chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
-      <button class="mi" type="button" data-page="pgWolves"><svg class="mi-ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 15.5a3 3 0 0 1-1-5.5 3.5 3.5 0 0 1 5-3.5 3.5 3.5 0 0 1 6 1.5 3 3 0 0 1 0 6 3 3 0 0 1-4 1.5h-3a3 3 0 0 1-3 0z"/><path d="M9.5 16.5v3.5M14.5 16.5v3.5"/></svg><span class="mi-l">Vlci a ovečka<small>Hra na počítání dopředu</small></span><svg class="mi-chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button class="mi" type="button" data-page="pgWolves"><svg class="mi-ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 10.2a2.1 2.1 0 0 1 1.4-3.5 2.6 2.6 0 0 1 3.8-1.9 2.6 2.6 0 0 1 3.8 1.9 2.1 2.1 0 0 1 1.4 3.5"/><path d="M8.4 11.2 4.3 12.8c1 1 2.7 1 4.5 0M15.6 11.2l4.1 1.6c-1 1-2.7 1-4.5 0"/><path d="M8.4 10c0 5.2 1.6 9.2 3.6 9.2s3.6-4 3.6-9.2c-1.1-.6-2.3-.9-3.6-.9s-2.5.3-3.6.9z"/><path d="M10.6 13.2v.1M13.4 13.2v.1M11.3 16.9h1.4"/></svg><span class="mi-l">Vlci a ovečka<small>Hra na počítání dopředu</small></span><svg class="mi-chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
     </nav>
   </section>
   <section class="dpage" id="pgWolves" hidden>
@@ -1019,7 +1025,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     </div>
     <div class="pbody">
         <div class="lv-card">
-          <div class="lv-main"><span class="lv-label">Moje úroveň</span><span class="lv-num" id="lvRating">–</span></div>
+          <div class="lv-main"><span class="lv-label">Moje úroveň</span><span class="lv-num" id="lvRating" hidden></span></div>
           <p class="lv-stats" id="lvStats"></p>
         </div>
         <label class="srow"><span class="st"><b>Obtížnost</b></span>
@@ -1034,13 +1040,13 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
           </select></label>
         <label class="srow"><span class="st"><b>Téma</b></span><select id="lvTheme"><option value="">Všechna témata</option></select></label>
         <p class="note" id="lvCount"></p>
+        <div class="lv-go">
+          <button class="btn primary" id="lvStart" type="button">Začít řešit</button>
+          <button class="btn" id="lvRetry" type="button" hidden>Opakovat chybné</button>
+        </div>
         <div class="lv-themes" id="lvThemes" hidden></div>
-        <p class="note">Úlohy jsou vybrané z databáze úloh Lichessu. Obtížnost je hodnocení úlohy na Lichessu, s Elo hráče odpovídá jen přibližně. Moje úroveň se po každé úloze upraví: vyřešená napoprvé ji zvedne, chyba, nápověda nebo zobrazené řešení ji sníží.</p>
-        <div class="actions"><button class="btn small" id="lvReset" type="button">Začít úroveň znovu</button></div>
-    </div>
-    <div class="pfoot rows">
-      <button class="btn primary" id="lvStart" type="button">Začít řešit</button>
-      <button class="btn" id="lvRetry" type="button" hidden>Opakovat chybné</button>
+        <p class="note">Úlohy jsou z volné databáze Lichessu. Když úlohu vyřešíš napoprvé, tvoje úroveň stoupne. Chyba, nápověda nebo zobrazené řešení ji sníží.</p>
+        <div class="actions" id="lvResetRow" hidden><button class="btn small" id="lvReset" type="button">Začít úroveň znovu</button></div>
     </div>
   </section>
   <section class="dpage" id="pgQr" hidden>
@@ -1205,7 +1211,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     </div>
     <div class="pbody prose">
 
-        <p><strong>PGN editor</strong> <span class="ver-badge">verze 0.33</span></p>
+        <p><strong>PGN editor</strong> <span class="ver-badge">verze 0.34</span></p>
         <p>Jednoduchý editor pro zápis a úpravu šachových partií ve formátu PGN, určený hlavně pro telefon s Androidem. Aplikaci programuje Claude (umělá inteligence od společnosti Anthropic) ve spolupráci s Michalem Slivou, který určuje, co má aplikace umět a jak má vypadat.</p>
         <h3>Co aplikace umí</h3>
         <ul>
@@ -1273,6 +1279,16 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       <h2>Verze a změny</h2>
     </div>
     <div class="pbody log">
+        <section>
+          <div class="head"><span class="ver-badge">0.34</span><span class="date">2. 12. 2026</span></div>
+          <ul>
+            <li>Hvězdy ve výuce jsou lépe čitelné: tmavší zlatá a větší hvězdy na tlačítkách úrovní.</li>
+            <li>Počet hvězd je v Tazích figur i Matových koncovkách stejně, vpravo v záhlaví karty. Tlačítko Jak na to je pod úrovněmi.</li>
+            <li>Úrovně v Matových koncovkách jsou přes celou šířku karty, takže se na ně lépe trefí.</li>
+            <li>Úlohy: úroveň se ukáže až po první vyřešené úloze a tlačítko Začít úroveň znovu až s nějakým pokrokem. Tlačítko Začít řešit je hned pod výběrem, stejně jako u ostatních cvičení, a vysvětlení je kratší.</li>
+            <li>Malá tlačítka (třeba Jak na to) mají větší plochu pro prst. Vlci a ovečka mají v menu ikonu ovečky.</li>
+          </ul>
+        </section>
         <section>
           <div class="head"><span class="ver-badge">0.33</span><span class="date">2. 12. 2026</span></div>
           <ul>
@@ -2626,7 +2642,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       const h = document.createElement('div'); h.className = 'dr-head';
       const pc = document.createElement('span'); pc.className = 'piece p-w' + ch.piece;
       const b = document.createElement('b'); b.textContent = ch.name;
-      const sm = document.createElement('small'); sm.textContent = got + ' / ' + ch.levels.length * 3 + ' ★';
+      const sm = document.createElement('small'); sm.className = 'dr-stars'; sm.textContent = got + ' / ' + ch.levels.length * 3 + ' ★';
       h.append(pc, b, sm);
       const r = document.createElement('p'); r.className = 'dr-rule'; r.textContent = ch.rule;
       const lv = document.createElement('div'); lv.className = 'dr-levels';
@@ -3523,8 +3539,10 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       learn.type = 'button'; learn.className = 'btn small kc-learn'; learn.textContent = (kcData.lessons[v.id] ? '✓ ' : '') + 'Jak na to';
       learn.setAttribute('aria-label', 'Jak na to: ' + v.name + (kcData.lessons[v.id] ? ', lekce prošlá' : ''));
       learn.addEventListener('click', () => kcLessonStart(v.id));
-      head.append(pcs, nm, learn);
+      const stars = document.createElement('small'); stars.className = 'dr-stars'; stars.textContent = got + ' / ' + v.levels.length * 3 + ' ★';
+      head.append(pcs, nm, stars);
       const lvs = document.createElement('div'); lvs.className = 'dr-levels kc-levels';
+      lvs.style.gridTemplateColumns = 'repeat(' + v.levels.length + ', minmax(0, 1fr))'; // úrovně přes celou šířku karty
       const playing = gm && gm.v === v.id && !gm.done && gm.moves.length ? kcLevelOf(v.id, gm.i) : -1;
       v.levels.forEach((band, k) => {
         const s = kcLevelStars(v.id, k), top = k === v.levels.length - 1;
@@ -3539,9 +3557,9 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       });
       const rule = document.createElement('p'); rule.className = 'dr-rule';
       const tb = v.levels[v.levels.length - 1];
-      const st = document.createElement('b'); st.className = 'kc-got'; st.textContent = got + ' / ' + v.levels.length * 3 + ' ★';
-      rule.append(st, ' Úroveň 1: ' + KC.levelText(v.levels[0]) + ', úroveň ' + v.levels.length + ': nejtěžší pozice, ' + KC.levelText(tb) + '.');
-      card.append(head, lvs, rule);
+      rule.append('Úroveň 1: ' + KC.levelText(v.levels[0]) + ', úroveň ' + v.levels.length + ': nejtěžší pozice, ' + KC.levelText(tb) + '.');
+      const lr = document.createElement('div'); lr.className = 'kc-learn-row'; lr.appendChild(learn);
+      card.append(head, lvs, rule, lr);
       box.appendChild(card);
     });
   }
@@ -3594,7 +3612,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       });
     }
     sel.value = lv.theme;
-    $('lvRating').textContent = lv.rating ? Math.round(lv.rating) : '–';
+    $('lvRating').textContent = lv.rating ? Math.round(lv.rating) : '';
+    $('lvRating').hidden = !lv.rating;
     $('lvStats').textContent = lv.n
       ? 'Vyřešeno ' + lv.n + ' ' + plural(lv.n, 'úloha', 'úlohy', 'úloh') + ', napoprvé ' + Math.round(lv.clean / lv.n * 100) + ' %.'
       : 'Zatím žádná vyřešená úloha. Úroveň se nastaví podle první volby a pak se upravuje sama.';
@@ -3611,6 +3630,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       const h = document.createElement('p'); h.className = 'note'; h.style.margin = '0 0 2px'; h.textContent = 'Úspěšnost podle témat (od nejslabšího):'; box.appendChild(h);
       rows.forEach(([i, ok, n]) => { const d = document.createElement('div'); d.className = 'row'; const b = document.createElement('b'); b.textContent = THEME_NAMES[i]; const sp = document.createElement('span'); sp.textContent = ok + ' z ' + n; d.append(b, sp); box.appendChild(d); });
     }
+    $('lvResetRow').hidden = !(lv.n || lv.rating || lv.seen.length || lv.wrong.length);
     $('lvRetry').hidden = !lv.wrong.length;
     $('lvRetry').textContent = 'Opakovat chybné (' + lv.wrong.length + ')';
   }

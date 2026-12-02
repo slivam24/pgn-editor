@@ -352,6 +352,9 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     await click(page, 'menuBtn');
     await page.$eval('[data-page=pgLearn]', e => e.click());
     await page.waitForFunction(() => /úloh ve sbírce/.test(document.getElementById('lvCount').textContent), { timeout: 10000 });
+    // bez vyřešené úlohy: žádné číslo úrovně a nic k mazání
+    assert.ok(await page.$eval('#lvRating', e => e.hidden), 'úroveň se ukáže až po první úloze');
+    assert.ok(await page.$eval('#lvResetRow', e => e.hidden), 'Začít úroveň znovu až s pokrokem');
     await click(page, 'lvStart');
     await page.waitForFunction(() => !document.getElementById('chModal').hidden);
     assert.equal(await text(page, 'chTitle'), 'Jak silně hraješ?');
@@ -391,6 +394,8 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     await click(page, 'menuBtn');
     await page.$eval('[data-page=pgLearn]', e => e.click());
     await page.waitForFunction(() => !document.getElementById('lvRetry').hidden);
+    assert.ok(await page.$eval('#lvRating', e => !e.hidden && /^\d+$/.test(e.textContent)), 'po úlohách je vidět úroveň');
+    assert.ok(await page.$eval('#lvResetRow', e => !e.hidden), 's pokrokem jde začít znovu');
     await click(page, 'lvRetry');
     await page.waitForFunction(() => /Opakování úlohy/.test(document.getElementById('puzInfo').textContent), { timeout: 5000 });
     assert.equal(await text(page, 'puzTitle'), title);
@@ -654,7 +659,9 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     await openMates();
     assert.deepEqual(await page.$$eval('#kcList .kc-var .kc-head b', e => e.map(x => x.textContent)), ['Dáma a věž', 'Dvě věže', 'Dáma', 'Věž', 'Dva střelci', 'Jezdec a střelec']);
     assert.deepEqual(await page.$$eval('#kcList .kc-var', e => e.map(x => x.querySelectorAll('.kc-lv').length)), [5, 5, 6, 7, 7, 7]);
-    assert.match(await page.$eval('#kcList .kc-var[data-v="q"] .dr-rule', e => e.textContent), /^0 \/ 18 ★ Úroveň 1: mat 1 tahem, úroveň 6: nejtěžší pozice, mat za 9 až 10 tahů\.$/);
+    // počet hvězd je v záhlaví karty, pod úrovněmi zůstává popis
+    assert.equal(await page.$eval('#kcList .kc-var[data-v="q"] .kc-head .dr-stars', e => e.textContent), '0 / 18 ★');
+    assert.match(await page.$eval('#kcList .kc-var[data-v="q"] .dr-rule', e => e.textContent), /^Úroveň 1: mat 1 tahem, úroveň 6: nejtěžší pozice, mat za 9 až 10 tahů\.$/);
     // nejtěžší úroveň dámy
     await page.$eval('#kcList .kc-var[data-v="q"] .kc-lv[data-lv="5"]', e => e.click());
     assert.equal(await text(page, 'puzTitle'), 'Dáma · úroveň 6 z 6');
@@ -752,7 +759,7 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     // úroveň 1: mat 1 tahem, po třech hvězdách jde dál o úroveň
     await click(page, 'hraEnd');
     assert.ok(await page.$eval('#pgMates', e => !e.hidden));
-    assert.match(await page.$eval('#kcList .kc-var[data-v="q"] .dr-rule', e => e.textContent), /^3 \/ 18 ★/);
+    assert.equal(await page.$eval('#kcList .kc-var[data-v="q"] .kc-head .dr-stars', e => e.textContent), '3 / 18 ★');
     await page.$eval('#kcList .kc-var[data-v="q"] .kc-lv[data-lv="0"]', e => e.click());
     assert.equal(await text(page, 'puzTitle'), 'Dáma · úroveň 1 z 6');
     assert.match(await text(page, 'hraInfo'), /^Nejkratší mat má 1\stah: ★★★ do 3\stahů\.$/);
