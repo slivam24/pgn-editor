@@ -3214,13 +3214,16 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   }
   const kcVariant = id => KC.VARIANTS.find(v => v.id === id) || KC.VARIANTS[0];
   const kcLevel = v => Math.min(kcData.lv[v] || 0, kcVariant(v).levels.length - 1);
-  const kcLevelOf = (v, i) => KC.levelOf(v, kcPositions[v][i].dtm);
+  // Úroveň pozice, -1 když číslo pozice ve sbírce není (třeba uložený pokrok ke starší sbírce).
+  // Takový záznam se nemaže, jen se nepočítá.
+  const kcPos = (v, i) => (Number.isInteger(i) && kcPositions[v] && kcPositions[v][i]) || null;
+  const kcLevelOf = (v, i) => { const p = kcPos(v, i); return p ? KC.levelOf(v, p.dtm) : -1; };
   const KC_ACC = { q: 'dámu', r: 'věž', b: 'střelce', n: 'jezdce' };
   const tahu = n => n + nbsp + plural(n, 'tah', 'tahy', 'tahů');
   // Náhodná pozice úrovně: přednost mají pozice ještě bez tří hvězd, nikdy dvakrát stejná za sebou
   function kcPick(v, lv) {
     const key = v + lv, best = kcData.best[v] || {}, last = kcData.last[key];
-    const level = kcPositions[v].map((p, i) => i).filter(i => kcLevelOf(v, i) === lv);
+    const level = (kcPositions[v] || []).map((p, i) => i).filter(i => kcLevelOf(v, i) === lv);
     const all = level.filter(i => i !== last || level.length === 1);
     const open = all.filter(i => (best[i] || 0) < 3);
     const pool = open.length ? open : all;
@@ -3232,7 +3235,10 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   function kcLevelStars(v, lv) {
     const best = kcData.best[v] || {};
     let s = 0;
-    for (const i in best) if (kcLevelOf(v, +i) === lv) s = Math.max(s, best[i]);
+    for (const i in best) {
+      const n = best[i];
+      if (typeof n === 'number' && n > 0 && kcLevelOf(v, +i) === lv) s = Math.max(s, Math.min(n, 3));
+    }
     return s;
   }
   // Rozestavení pozice jako pole 64 figur (z chess.js), poslední pozice se pamatuje kvůli vykreslení
@@ -3349,7 +3355,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     newGame() {
       const v = kcData.v, lv = kcLevel(v);
       let gm = kcData.game;
-      if (!gm || gm.v !== v || gm.done || !kcPositions[gm.v] || !kcPositions[gm.v][gm.i] || !Array.isArray(gm.moves) || kcLevelOf(gm.v, gm.i) !== lv) {
+      if (!gm || gm.v !== v || gm.done || !kcPos(gm.v, gm.i) || !Array.isArray(gm.moves) || kcLevelOf(gm.v, gm.i) !== lv) {
         gm = kcData.game = { v, i: kcPick(v, lv), moves: [], hints: 0, done: false };
         kcSave();
       }
@@ -3521,7 +3527,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     const box = $('kcList');
     if (!kcPositions) {
       if (!box.children.length) box.textContent = 'Načítám pozice…';
-      kcLoad().then(() => { if (curPage === 'pgMates') renderMatesPage(); }).catch(() => { box.textContent = 'Pozice se nepodařilo načíst.'; });
+      // hláška jen pro chybu načítání sbírky, chyba vykreslení se nemá vydávat za ni
+      kcLoad().then(() => { if (curPage === 'pgMates') renderMatesPage(); }, () => { box.textContent = 'Pozice se nepodařilo načíst.'; });
       return;
     }
     box.innerHTML = '';
@@ -3543,7 +3550,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       head.append(pcs, nm, stars);
       const lvs = document.createElement('div'); lvs.className = 'dr-levels kc-levels';
       lvs.style.gridTemplateColumns = 'repeat(' + v.levels.length + ', minmax(0, 1fr))'; // úrovně přes celou šířku karty
-      const playing = gm && gm.v === v.id && !gm.done && gm.moves.length ? kcLevelOf(v.id, gm.i) : -1;
+      const playing = gm && gm.v === v.id && !gm.done && Array.isArray(gm.moves) && gm.moves.length ? kcLevelOf(v.id, gm.i) : -1;
       v.levels.forEach((band, k) => {
         const s = kcLevelStars(v.id, k), top = k === v.levels.length - 1;
         const b = document.createElement('button');

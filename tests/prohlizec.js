@@ -779,6 +779,36 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     assert.equal(await page.evaluate(() => hraState().engine), 'stockfish');
   });
 
+  await step('matové koncovky: neplatné číslo pozice v uloženém pokroku se přeskočí a zachová', async page => {
+    // pokrok k jiné sbírce: pozice 112 a 999 ve dvou věžích nejsou, nečíselné hodnoty se nepočítají
+    await page.goto(URL.replace('index.html', 'licence/apache-2.0.txt'));
+    const saved = { v: 'qr', lv: {}, best: { rr: { 112: 1, 999: 3, 0: 2, 1: 'x' }, zz: { 5: 3 } }, rec: { rr: { 112: 7 } }, mates: {}, last: { rr0: 112 }, lessons: {},
+      game: { v: 'rr', i: 999, moves: [[1, 2]], hints: 0, done: false } };
+    await page.evaluate(o => localStorage.setItem('pgn-koncovky', o), JSON.stringify(saved));
+    await page.goto(URL + '#koncovky', { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelectorAll('#kcList .kc-var').length === 6, { timeout: 10000 });
+    const info = await page.evaluate(() => fetch('vyuka/koncovky.txt').then(r => r.text()).then(t => { const p = KONCOVKY.parse(t).rr; return { n: p.length, lv: KONCOVKY.levelOf('rr', p[0].dtm) }; }));
+    assert.ok(info.n < 112, 'sbírka dvou věží má méně než 113 pozic');
+    // hvězdy jen z platné pozice 0, nic není rozehrané
+    assert.match(await page.$eval('#kcList .kc-var[data-v="rr"] .kc-head .dr-stars', e => e.textContent), /^2 \/ 15 ★$/);
+    assert.deepEqual(await page.$$eval('#kcList .kc-var[data-v="rr"] .kc-lv.done', e => e.map(x => +x.dataset.lv)), [info.lv]);
+    assert.equal(await page.$$eval('#kcList .playing', e => e.length), 0);
+    // cvičení dostane platnou pozici, neplatné záznamy zůstanou uložené
+    await page.$eval('#kcList .kc-var[data-v="rr"] .kc-lv[data-lv="0"]', e => e.click());
+    assert.equal(await text(page, 'puzTitle'), 'Dvě věže · úroveň 1 z 5');
+    const after = await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')));
+    assert.ok(after.game.i < info.n && after.game.moves.length === 0);
+    assert.deepEqual(after.best, saved.best);
+    assert.deepEqual(after.rec, saved.rec);
+  });
+
+  await step('matové koncovky: chybějící sbírka pozic se ohlásí', async page => {
+    await page.setRequestInterception(true);
+    page.on('request', r => r.url().endsWith('/vyuka/koncovky.txt') ? r.respond({ status: 404, body: '' }) : r.continue());
+    await page.goto(URL + '#koncovky', { waitUntil: 'load' });
+    await page.waitForFunction(() => document.getElementById('kcList').textContent === 'Pozice se nepodařilo načíst.', { timeout: 10000 });
+  });
+
   await step('matové koncovky: lekce Jak na to, špatný tah, ukázání tahu, přechod do cvičení', async page => {
     await open(page);
     await click(page, 'menuBtn');
