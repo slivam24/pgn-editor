@@ -11,8 +11,8 @@ android {
         minSdk 26          // Android 8.0 a novější
         targetSdk 36
         // S každou novou verzí zvýšit obě čísla (stejně jako v O aplikaci)
-        versionCode 32
-        versionName '0.32'
+        versionCode 33
+        versionName '0.33'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
