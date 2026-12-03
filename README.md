@@ -83,7 +83,7 @@ Při sestavení v počítači (Android Studio, **Build > Generate App Bundles or
 | `app/src/main/assets/www/trenink/pesci-engine.js` | Počítačový soupeř pro pěšce proti pěšcům: minimax s alfa-beta a tabulkou pozic, v malých pozicích hraje dokonale, úrovně obtížnosti |
 | `app/src/main/assets/www/vyuka/ulohy.txt` | sbírka úloh pro Výuku, vytváří ji `tools/ulohy.js` z databáze úloh Lichessu |
 | `app/src/main/assets/www/trenink/vlci.js` | Trénink vlci a ovečka: pravidla hry (tahy po bílých polích, výchozí postavení, konec hry) |
-| `app/src/main/assets/www/trenink/vlci-engine.js` | Počítačový soupeř pro vlky a ovečku: hru prohledá vždy do konce, úrovně Normální (dělá chyby) a Dokonalá |
+| `app/src/main/assets/www/trenink/vlci-engine.js` | Počítačový soupeř pro vlky a ovečku: hru prohledá vždy do konce, úrovně Normální (dělá chyby, ovečka útočí) a Dokonalá |
 | `tools/pesci-analyza.js` | Analýza pěšců proti pěšcům: teoretický výsledek při dokonalé hře pro každou dvojici počtů pěšců a co z toho plyne pro sérii kol. Výsledky jsou v `tools/pesci-analyza.md`, rozpracovaný výpočet v `tools/pesci-analyza.json` |
 | `tools/koncovky.js` | Matové koncovky: přesná délka matu pro všechny pozice (výpočet z `vyuka/koncovky-tabulky.js`) a výběr výchozích pozic do `vyuka/koncovky.txt`: 40 nejtěžších a po 10 pro každou nižší úroveň. Nové pozice se přidávají za starší, aby uložený postup dětí platil dál |
 | `app/src/main/assets/www/vyuka/koncovky-tabulky.js` | Matové koncovky: výpočet přesné délky matu (zpětná analýza). Používá ho nástroj `tools/koncovky.js` i aplikace, která si tabulky dámy a věže spočítá sama a černý král podle nich hraje dokonalou obranu |
