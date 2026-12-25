@@ -14,6 +14,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.speech.RecognitionListener;
@@ -98,6 +99,7 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingCamera; // stránka chce fotoaparát (čtení QR kódu), čeká se na povolení
     private boolean pageLoaded;
     private String pendingOpenText, pendingOpenName, pendingOpenUri;
+    private Intent openingIntent; // soubor, který se ještě čte nebo čeká na načtení stránky
     // Adresa souboru vybraného přes Otevřít soubor, pokud do něj jde zapisovat. Stránka si ji vyzvedne
     // (takeOpenedUri) a Uložit pak zapisuje zpět do téhož souboru.
     private volatile String lastPickedUri;
@@ -214,7 +216,14 @@ public class MainActivity extends Activity {
         boolean migrated = getSharedPreferences("app", MODE_PRIVATE).getBoolean("migrated", false);
         web.loadUrl(migrated ? START_URL : OLD_URL);
         // Po otočení obrazovky nebo změně motivu se stejný soubor znovu neotevírá
-        if (savedInstanceState == null) handleIntent(getIntent());
+        // (kromě případu, kdy se do té doby nestihl přečíst)
+        handleIntent(savedInstanceState == null ? getIntent() : savedInstanceState.getParcelable("opening"));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putParcelable("opening", openingIntent);
     }
 
     @Override
@@ -341,26 +350,40 @@ public class MainActivity extends Activity {
             uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             if (uri == null) text = intent.getStringExtra(Intent.EXTRA_TEXT);
         } else return;
-        String name = "";
-        boolean tooBig = false;
-        // Ukládat zpět jde jen do souboru otevřeného s právem zápisu (Správce souborů), ne do přílohy e-mailu
-        String uriText = "";
-        if (Intent.ACTION_VIEW.equals(action) && uri != null && writable(uri, intent.getFlags())) {
-            keepAccess(uri, intent.getFlags());
-            uriText = uri.toString();
-        }
-        try {
-            if (uri != null) {
-                text = readText(uri);
-                name = displayName(uri);
-                if ("soubor PGN".equals(name) && uri.getLastPathSegment() != null) name = uri.getLastPathSegment();
+        openingIntent = intent;
+        pendingOpenText = null; // starší soubor, který se nestihl předat stránce, už neplatí
+        Uri file = uri;
+        String shared = text;
+        // Soubor z cloudu se může číst dlouho, proto mimo hlavní vlákno. Platí jen naposledy otevíraný.
+        root.postDelayed(() -> { if (openingIntent == intent) Toast.makeText(this, "Otevírám soubor…", Toast.LENGTH_SHORT).show(); }, 1500);
+        new Thread(() -> {
+            String body = shared, name = "", uriText = "";
+            boolean tooBig = false;
+            try {
+                if (file != null) {
+                    // Ukládat zpět jde jen do souboru otevřeného s právem zápisu (Správce souborů), ne do přílohy e-mailu
+                    if (Intent.ACTION_VIEW.equals(action) && writable(file, intent.getFlags())) {
+                        keepAccess(file, intent.getFlags());
+                        uriText = file.toString();
+                    }
+                    body = readText(file);
+                    name = displayName(file);
+                    if ("soubor PGN".equals(name) && file.getLastPathSegment() != null) name = file.getLastPathSegment();
+                }
+            } catch (Exception e) {
+                body = null;
+                tooBig = TOO_BIG.equals(e.getMessage());
             }
-        } catch (Exception e) {
-            text = null;
-            tooBig = TOO_BIG.equals(e.getMessage());
-        }
+            String t = body, n = name, u = uriText;
+            boolean big = tooBig;
+            runOnUiThread(() -> { if (openingIntent == intent && !isDestroyed()) opened(t, n, u, big); });
+        }).start();
+    }
+
+    private void opened(String text, String name, String uri, boolean tooBig) {
         if (text == null || text.trim().isEmpty()) {
             pendingOpenText = null;
+            openingIntent = null;
             Toast.makeText(this, tooBig
                     ? "Soubor je příliš velký (nad 20 MB). PGN editor je dělaný pro jednotlivé partie a menší soubory."
                     : "Soubor se nepodařilo přečíst.", Toast.LENGTH_LONG).show();
@@ -368,7 +391,7 @@ public class MainActivity extends Activity {
         }
         pendingOpenText = text;
         pendingOpenName = name;
-        pendingOpenUri = uriText;
+        pendingOpenUri = uri;
         deliverOpen();
     }
 
@@ -376,6 +399,7 @@ public class MainActivity extends Activity {
         if (!pageLoaded || pendingOpenText == null) return;
         String js = "window.androidOpenText && window.androidOpenText(" + JSONObject.quote(pendingOpenText) + "," + JSONObject.quote(pendingOpenName == null ? "" : pendingOpenName) + "," + JSONObject.quote(pendingOpenUri == null ? "" : pendingOpenUri) + ")";
         pendingOpenText = null;
+        openingIntent = null;
         web.evaluateJavascript(js, null);
     }
 
@@ -503,7 +527,14 @@ public class MainActivity extends Activity {
     private void writeBytes(Uri uri, byte[] bytes) throws Exception {
         OutputStream out;
         try { out = getContentResolver().openOutputStream(uri, "wt"); }
-        catch (Exception e) { out = getContentResolver().openOutputStream(uri, "w"); }
+        catch (Exception e) { // aplikace neumí "wt": starý obsah se smaže ručně, jinak by jeho zbytek zůstal na konci
+            ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "w");
+            if (fd == null) throw new Exception("soubor nelze otevřít");
+            FileOutputStream f = new ParcelFileDescriptor.AutoCloseOutputStream(fd);
+            try { f.getChannel().truncate(0); }
+            catch (Exception e2) { f.close(); throw new Exception("starý obsah souboru nejde přepsat"); }
+            out = f;
+        }
         if (out == null) throw new Exception("soubor nelze otevřít");
         try (OutputStream o = out) { o.write(bytes); }
     }

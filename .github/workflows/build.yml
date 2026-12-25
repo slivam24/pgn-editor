@@ -22,7 +22,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      # Akce mimo GitHub jsou připnuté na přesný commit, značku (v4) by šlo podvrhnout
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       # Když testy neprojdou, APK se nesestaví
       - name: Testy PGN
@@ -50,6 +51,7 @@ jobs:
           PGN_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           PGN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          trap 'rm -f "$PGN_KEYSTORE_FILE"' EXIT # další kroky už klíč nepotřebují
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease --no-daemon
           VER=$(grep -oP "versionName '\K[^']+" app/build.gradle)
@@ -83,7 +85,7 @@ jobs:
           gh release upload nahled nahled*.png nahled-log.txt --clobber
 
       - name: Zveřejnit ke stažení (Releases)
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ env.VER }}-${{ github.run_number }}
           name: PGN editor ${{ env.VER }}${{ env.ZKUSEBNI == 'true' && ' zkušební' || '' }} (sestavení ${{ github.run_number }})
@@ -116,7 +118,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       - name: Povolit rychlý emulátor (KVM)
         run: |
@@ -125,7 +127,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Zkoušky na emulátoru
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64

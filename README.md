@@ -18,6 +18,7 @@ Rozdíly proti aplikaci pro Android:
 - E-mail se otevře v poštovním programu s vyplněnou zprávou, ale bez přílohy `.pgn`.
 - Soubor `.pgn` i záloha se stáhnou do složky stažených souborů.
 - Rozpracovaný soubor si pamatuje jen první otevřená záložka, další na to upozorní.
+- Odeslat otevře poštovní aplikaci s partií v textu zprávy, bez přílohy.
 - Bez připojení k internetu se stránka neotevře.
 
 Zapnutí (jen jednou): v repozitáři **Settings > Pages** a u **Source** zvolit **GitHub Actions**. Dokud to není zapnuté, úloha `pages` v záložce **Actions** skončí chybou. APK to neovlivní.
