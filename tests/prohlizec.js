@@ -957,6 +957,52 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     assert.match(await pgnOut(page), /3\.\.\. ?Nf6 \$4|3\. Qh5( \$\d)? .*Nf6 \$4/);
   });
 
+  await step('obnova zálohy při plné paměti se nezasekne', async page => {
+    await open(page);
+    const file = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'pgn-test-')), 'zaloha.json');
+    fs.writeFileSync(file, JSON.stringify({ app: 'pgn-editor', zaloha: 1, file: { name: 'z', cur: 0, pgn: game(1) + game(2) }, settings: {} }));
+    for (const db of [true, false]) { // zápis do databáze, potom náhradní localStorage
+      if (!db) {
+        await page.evaluateOnNewDocument(() => { indexedDB.open = () => { throw new Error('není'); }; });
+        await open(page);
+      }
+      await page.evaluate(() => { const full = () => { throw new DOMException('plno', 'QuotaExceededError'); }; IDBObjectStore.prototype.put = full; Storage.prototype.setItem = full; });
+      await (await page.$('#fileInput')).uploadFile(file);
+      await page.waitForFunction(() => document.getElementById('modalTitle').textContent === 'Obnovit ze zálohy?' && !document.getElementById('modal').hidden, { timeout: 5000 });
+      await click(page, 'modalOk');
+      await page.waitForFunction(() => /neuložila/.test(document.getElementById('toast').textContent), { timeout: 8000 });
+      assert.equal(await page.$eval('#bModal', e => e.hidden), true);
+      assert.match(await text(page, 'fileInfo'), /2 partie/);
+    }
+  });
+
+  await step('databáze při startu neodpovídá: starý soubor ani nová práce se neztratí', async page => {
+    await page.evaluateOnNewDocument(() => { if (localStorage.getItem('test-visi')) indexedDB.open = () => ({}); });
+    await open(page);
+    await paste(page, game(1, '1. e4 e5 *') + game(2, '1. e4 e5 *'));
+    await pause(200);
+    await page.evaluate(() => localStorage.setItem('test-visi', '1'));
+    await open(page);
+    assert.match(await text(page, 'modalText'), /neodpovídá/);
+    await click(page, 'modalOk');
+    assert.equal(await page.evaluate(() => localStorage.getItem('pgn-editor-file-v2')), null, 'ukázka se neukládá');
+    await paste(page, game(3, '1. d4 *'));
+    await pause(100);
+    const back = async () => { await page.goto(URL, { waitUntil: 'load' }); await page.waitForFunction(() => !document.getElementById('chModal').hidden, { timeout: 5000 }); };
+    await page.evaluate(() => localStorage.removeItem('test-visi'));
+    await back();
+    assert.match(await text(page, 'fileInfo'), /^2 partie/);
+    assert.equal(await text(page, 'chTitle'), 'Práce z minulého spuštění');
+    await click(page, 'chCancel');
+    await back(); // po zrušení se nabídne znovu
+    await page.$eval('#chBtns button', e => e.click()); // přidat do otevřeného souboru
+    await page.waitForFunction(() => localStorage.getItem('pgn-editor-file-v2') === null, { timeout: 5000 });
+    await open(page);
+    assert.match(await text(page, 'fileInfo'), /^3 partie/);
+    assert.match(await pgnOut(page), /1\. d4 /);
+    assert.equal(await page.$eval('#chModal', e => e.hidden), true);
+  });
+
   await step('nepovedené uložení do paměti telefonu se ohlásí', async page => {
     await open(page);
     await paste(page, game(1, '1. e4 e5 *'));
