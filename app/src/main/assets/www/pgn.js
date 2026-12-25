@@ -33,22 +33,33 @@
   const SPECIAL = { 'ß': 'ss', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ø': 'o', 'Ø': 'O', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE', 'ı': 'i', 'þ': 'th', 'ð': 'd',
     '–': '-', '—': '-', '…': '...', ' ': ' ' };
   function toAscii(v, keepBrackets) {
-    let s = String(v)
+    return cleanText(String(v)
       .replace(/[ßłŁđĐøØæÆœŒıþð–—… ]/g, ch => SPECIAL[ch])
       .normalize('NFD').replace(/[̀-ͯ]/g, '')
       .replace(/["“”„«»]/g, "'")
       .replace(/[‘’‚]/g, "'")
-      .replace(/\\/g, '/');
-    if (!keepBrackets) s = s.replace(/\[/g, '(').replace(/\]/g, ')');
-    return s
-      .replace(/[\t\r\n]+/g, ' ')
-      .replace(/[^\x20-\x7E]/g, '')
-      .replace(/ {2,}/g, ' ')
-      .trim();
+      .replace(/[^\x20-\x7E\t\r\n]/g, ''), keepBrackets);
   }
-  function esc(v) { return toAscii(v) || '?'; }
+  // Jen znaky, které by rozbily zápis PGN. Písmena zůstanou, jak jsou (záloha).
+  function cleanText(v, keepBrackets) {
+    let s = String(v).replace(/"/g, "'").replace(/\\/g, '/');
+    if (!keepBrackets) s = s.replace(/\[/g, '(').replace(/\]/g, ')');
+    return s.replace(/[\t\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  }
+  // Ztratí se převodem do ASCII některé písmeno, číslice nebo symbol (třeba azbuka)?
+  function losesText(v) {
+    const m = String(v || '').normalize('NFC').match(/[^\x00-\x7F]/gu);
+    return !!m && [...new Set(m)].some(ch => /[\p{L}\p{N}\p{S}]/u.test(ch) && !toAscii(ch));
+  }
+  function gameLosesText(g) {
+    const node = n => losesText(n.c) || n.ch.some(node);
+    return Object.values(g.headers).some(losesText) || Object.values(g.extra).some(losesText) || node(g.root);
+  }
 
-  function buildPgn(g) {
+  // unicode: text se nepřevádí do ASCII (záloha), jinak jde do souboru jen čisté ASCII
+  function buildPgn(g, unicode) {
+    const clean = unicode ? cleanText : toAscii;
+    const esc = v => clean(v) || '?';
     const fp = g.startFen.split(' ');
     const sTurn = fp[1] || 'w', sNum = parseInt(fp[5], 10) || 1;
     const num = i => sNum + Math.floor((i + (sTurn === 'b' ? 1 : 0)) / 2);
@@ -57,7 +68,7 @@
     Object.keys(g.extra).forEach(k => lines.push('[' + k + ' "' + esc(g.extra[k]) + '"]'));
     const tokens = [];
     const pushComment = node => {
-      const c = node.c ? toAscii(node.c, true).replace(/[{}]/g, m => m === '{' ? '(' : ')') : '';
+      const c = node.c ? clean(node.c, true).replace(/[{}]/g, m => m === '{' ? '(' : ')') : '';
       if (!c) return false;
       const words = c.split(' ');
       words[0] = '{' + words[0];
@@ -419,12 +430,14 @@
     return r.error;
   }
   // Text partie pro uložení do souboru. Neotevřenou partii zpracuje bokem a nechá ji, jak je.
-  function gamePgn(g) {
-    if (!isLazy(g)) return { pgn: buildPgn(g), error: null };
+  // lost: část textu se do ASCII nedá převést a v souboru bude chybět
+  function gamePgn(g, unicode) {
+    const out = (x, error) => ({ pgn: buildPgn(x, unicode), error, lost: !unicode && gameLosesText(x) });
+    if (!isLazy(g)) return out(g, null);
     const r = parseMoves(g.raw, g.extra);
     const headers = Object.assign({}, g.headers);
     if (headers.Result === '*' && r.result) headers.Result = r.result;
-    return { pgn: buildPgn({ headers, extra: r.extra, startFen: r.startFen, root: r.root }), error: r.error };
+    return out({ headers, extra: r.extra, startFen: r.startFen, root: r.root }, r.error);
   }
   // Počet půltahů hlavní linie neotevřené partie (jen pro seznam partií, bez kontroly pravidel)
   function countMoves(src) {

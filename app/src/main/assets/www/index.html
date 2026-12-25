@@ -2314,16 +2314,18 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   function busy(text) { $('bText').textContent = text; $('bModal').hidden = !text; }
   const outCache = new WeakMap(); // hotový text neotevřených partií, aby se při dalším ukládání nečetly znovu
   // Text celého souboru. Neotevřené partie se čtou až tady, u velkého souboru po částech s ukazatelem průběhu.
-  // bad je počet partií, které nešly přečíst celé (nepřečtená část je v komentáři, nic se neztrácí).
-  async function filePgn(list) {
+  // bad je počet partií, které nešly přečíst celé (nepřečtená část je v komentáři, nic se neztrácí),
+  // lost počet partií, ve kterých převod do ASCII část textu zahodí. unicode: bez převodu (záloha).
+  async function filePgn(list, unicode) {
     const games = list || exportGames(), parts = [];
-    let bad = 0, t0 = Date.now(), shown = false;
+    let bad = 0, lost = 0, t0 = Date.now(), shown = false;
     for (let i = 0; i < games.length; i++) {
       const g = games[i];
-      if (!isLazy(g)) { parts.push(buildPgn(g)); continue; }
-      let o = outCache.get(g);
-      if (!o) { const r = PGN.gamePgn(g); o = { pgn: r.pgn, bad: !!r.error }; outCache.set(g, o); }
+      const keep = isLazy(g) && !unicode;
+      let o = keep && outCache.get(g);
+      if (!o) { const r = PGN.gamePgn(g, unicode); o = { pgn: r.pgn, bad: !!r.error, lost: r.lost }; if (keep) outCache.set(g, o); }
       if (o.bad) bad++;
+      if (o.lost) lost++;
       parts.push(o.pgn);
       if (Date.now() - t0 > 60) {
         busy('Připravuji soubor… ' + Math.round((i + 1) / games.length * 100) + ' %'); shown = true;
@@ -2332,7 +2334,11 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       }
     }
     if (shown) busy('');
-    return { pgn: parts.join('\n'), bad };
+    return { pgn: parts.join('\n'), bad, lost };
+  }
+  // Před uložením upozorní na text, který se do souboru nedostane
+  async function confirmLost(lost) {
+    return !lost || askConfirm('Část textu se neuloží', 'Soubor PGN se ukládá bez diakritiky a jen v latince. V ' + lost + ' ' + plural(lost, 'partii', 'partiích', 'partiích') + ' jsou znaky, které převést nejde (třeba azbuka), a v souboru budou chybět. Celý text zachová záloha v Nastavení.', 'Přesto uložit');
   }
   async function scopePgn(scope) { return scope === 'all' ? (await filePgn()).pgn : buildPgn(); }
   function badNote(bad) {
@@ -2460,8 +2466,9 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     const w = cleanName(splitName(g.headers.White)[0]), b = cleanName(splitName(g.headers.Black)[0]);
     return (w || b) ? (w || 'bily') + '-' + (b || 'cerny') : 'partie';
   }
+  const pgnExt = () => downloads ? '.pgn.txt' : '.pgn'; // claude.ai koncovku .pgn nepovolí
   function fileName(all) {
-    const ext = ANDROID ? '.pgn' : '.pgn.txt';
+    const ext = pgnExt();
     if (all && exportGames().length > 1) {
       const ev = state.headers.Event !== '?' ? state.headers.Event : '';
       return (cleanName(FILE.name) || cleanName(ev) || 'partie') + ext;
@@ -2500,7 +2507,15 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   async function saveOut(name, text, bad, own) {
     saving = { gen: own ? FILE.gen : -1, bad };
     if (ANDROID) { ANDROID.saveFile(name, text); return; }
-    if (!downloads) { showMsg('Ukládání souboru tady není dostupné. Použij Kopírovat PGN a vlož text do souboru .pgn.', true); return; }
+    if (!downloads) { // běžný web: soubor stáhne prohlížeč
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' })); // obecný typ, aby zůstala koncovka .pgn
+      a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      if (own) markSaved();
+      showMsg('Staženo jako ' + name + '.' + badNote(bad), false);
+      return;
+    }
     try {
       await downloads.save({ filename: name, data: text });
       if (own && FILE.gen === saving.gen) markSaved();
@@ -2513,7 +2528,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     }
   }
   async function saveAs() {
-    const { pgn, bad } = await filePgn();
+    const { pgn, bad, lost } = await filePgn();
+    if (!(await confirmLost(lost))) return;
     saveOut(fileName(true), pgn, bad, true);
   }
   $('saveAs').addEventListener('click', saveAs);
@@ -2524,7 +2540,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       if (i < 0) return;
       if (i === 1) { saveAs(); return; }
     }
-    const { pgn, bad } = await filePgn();
+    const { pgn, bad, lost } = await filePgn();
+    if (!(await confirmLost(lost))) return;
     const res = ANDROID.saveToUri(FILE.uri, pgn);
     if (res === 'ok') {
       FILE.saveOk = true; markSaved();
@@ -3693,8 +3710,9 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     renderBoard();
     window.scrollTo(0, 0);
     // první tah zahraje soupeř, pak je na řadě student
+    const cur = puz; // časovač patří jen k téhle úloze, uživatel ji mezitím může přeskočit
     setTimeout(() => {
-      if (!puz || puz.p !== p) return;
+      if (puz !== cur) return;
       puzAuto();
       puz.lock = false; puz.wait = false;
       const me = puz.chess.turn() === 'w' ? 'Bílý' : 'Černý';
@@ -3738,8 +3756,9 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       if (puz.k >= puz.p.moves.length) { puzSolved(); return; }
       puzMsg('Správně! Pokračuj…', 'ok');
       puz.lock = true; puz.wait = true; puzButtons(); renderBoard();
+      const cur = puz;
       setTimeout(() => {
-        if (!puz || puz.done) return;
+        if (puz !== cur || puz.done) return;
         puzAuto(); puz.lock = false; puz.wait = false;
         puzMsg('Správně! Najdi další tah.', 'ok');
         puzButtons(); renderBoard();
@@ -3792,8 +3811,9 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     puz.failed = true; puz.lock = true; puz.hint = null; selected = null;
     puzMsg('Řešení…', '');
     puzButtons();
+    const cur = puz;
     const step = () => {
-      if (!puz || puz.done) return;
+      if (puz !== cur || puz.done) return;
       if (puz.k >= puz.p.moves.length) { puzSolved(); return; }
       puzAuto(); renderBoard();
       setTimeout(step, 800);
@@ -4275,7 +4295,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   // Hodí se před odinstalováním nebo při přechodu na jiný telefon.
   const KEEP = k => /^pgn-/.test(k) && k !== STORE_KEY && k !== OLD_STORE_KEY;
   $('backupSave').addEventListener('click', async () => {
-    const { pgn } = await filePgn();
+    const { pgn } = await filePgn(null, true); // záloha drží text přesně, i s diakritikou
     const settings = {};
     try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (KEEP(k)) settings[k] = localStorage.getItem(k); } } catch (e) {}
     const data = { app: 'pgn-editor', zaloha: 1, date: todayStr(), file: { name: FILE.name, cur: Math.max(0, exportGames().indexOf(state)), pgn: isFileEmpty() ? '' : pgn }, settings };
@@ -4287,6 +4307,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     try { const d = JSON.parse(text); return d && d.app === 'pgn-editor' && d.file && typeof d.file.pgn === 'string' ? d : null; } catch (e) { return null; }
   }
   async function restoreBackup(bk) {
+    if (store.other) { showInfo('Zálohu tady nejde obnovit', OTHER_TAB); return; }
     const r = bk.file.pgn.trim() ? PGN.parseFile(bk.file.pgn) : { games: [freshState()] };
     if (r.error) { fileError('', 'Zálohu nejde přečíst. ' + r.error); return; }
     const n = bk.file.pgn.trim() ? r.games.length : 0;
@@ -4439,8 +4460,9 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   $('selSave').addEventListener('click', async () => {
     const games = FILE.games.filter(g => sel.has(g));
     if (!games.length) return;
-    const { pgn, bad } = await filePgn(games);
-    saveOut((cleanName(FILE.name) || 'partie') + '-vyber' + (ANDROID ? '.pgn' : '.pgn.txt'), pgn, bad, false);
+    const { pgn, bad, lost } = await filePgn(games);
+    if (!(await confirmLost(lost))) return;
+    saveOut((cleanName(FILE.name) || 'partie') + '-vyber' + pgnExt(), pgn, bad, false);
   });
   $('selDel').addEventListener('click', async () => {
     const n = sel.size;
@@ -5201,7 +5223,9 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     return winChance(ev.cp) * s;
   }
   async function checkGame() {
-    const main = [], fens = [];
+    const main = [], fens = [], game = state, key = mainSans(state).join(' ');
+    // uživatel mezitím otevřel jinou partii, změnil tahy nebo začal cvičení: výsledek by patřil jinam
+    const stale = () => state !== game || mainSans(state).join(' ') !== key || !!(puz || drill || hra);
     const g = new Chess(state.startFen);
     fens.push(g.fen());
     let node = state.root;
@@ -5214,6 +5238,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     if (i0 < 0) return;
     const addLines = i0 === 0;
     try { await engineLoad(); } catch (e) { showInfo('Stockfish', 'Stockfish se nepodařilo spustit.'); return; }
+    if (stale()) return;
     engineStop();
     eng.checking = { i: 0, n: fens.length, abort: false };
     renderEngine();
@@ -5225,7 +5250,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       return analyzeOnce(fens[i], depth);
     };
     const evals = [];
-    for (let i = 0; i < fens.length && !eng.checking.abort; i++) {
+    const stop = () => eng.checking.abort || stale();
+    for (let i = 0; i < fens.length && !stop(); i++) {
       eng.checking.i = i; renderEngine();
       evals.push(await evalAt(i, 12));
     }
@@ -5237,14 +5263,14 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       return delta >= 0.3 ? 2 : delta >= 0.2 ? 1 : delta >= 0.1 ? 0 : -1;
     };
     const suspects = [];
-    if (!eng.checking.abort) for (let i = 0; i < main.length; i++) if (judge(i) >= 0) suspects.push(i);
+    if (!stop()) for (let i = 0; i < main.length; i++) if (judge(i) >= 0) suspects.push(i);
     const deep = new Set();
-    for (let k = 0; k < suspects.length && !eng.checking.abort; k++) {
+    for (let k = 0; k < suspects.length && !stop(); k++) {
       const i = suspects[k];
       eng.checking.deep = { k, n: suspects.length }; renderEngine();
       for (const j of [i, i + 1]) if (!deep.has(j)) { evals[j] = await evalAt(j, 18); deep.add(j); }
     }
-    const aborted = eng.checking.abort;
+    const aborted = stop();
     eng.checking = null; eng.liveFen = null;
     if (aborted) { renderEngine(); analyzeCurrent(); toast('Kontrola přerušena, partie zůstala beze změny.'); return; }
     snapshot();
@@ -5662,36 +5688,38 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     if (open) $('drawerClose').focus(); else $('menuBtn').focus();
   }
   $('menuBtn').addEventListener('click', () => setDrawer(true));
-  // Náhledy pro kontrolu vzhledu při sestavení (#menu, #vse = všechna volitelná tlačítka)
-  if (location.hash === '#menu') ready.then(() => setDrawer(true));
-  if (location.hash === '#obrazek') ready.then(() => { goPath([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); setDrawer(true); openPage('pgImage'); });
-  if (location.hash === '#nastaveni') ready.then(() => { setDrawer(true); openPage('pgSettings'); });
-  if (location.hash === '#partie') ready.then(() => {
+  // Náhledy pro kontrolu vzhledu při sestavení (#menu, #vse = všechna volitelná tlačítka). Některé přepíšou
+  // otevřený soubor, proto fungují jen na adrese localhost, ne na veřejném webu.
+  const preview = location.hostname === 'localhost' ? location.hash : '';
+  if (preview === '#menu') ready.then(() => setDrawer(true));
+  if (preview === '#obrazek') ready.then(() => { goPath([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); setDrawer(true); openPage('pgImage'); });
+  if (preview === '#nastaveni') ready.then(() => { setDrawer(true); openPage('pgSettings'); });
+  if (preview === '#partie') ready.then(() => {
     const games = [];
     for (let i = 1; i <= 40; i++) games.push('[Event "Krajsky prebor"]\n[Round "' + Math.ceil(i / 5) + '"]\n[White "Hrac' + i + ', A"]\n[Black "Soupeř' + i + ', B"]\n[Result "' + ['1-0', '0-1', '1/2-1/2'][i % 3] + '"]\n\n1. e4 e5 ' + ['1-0', '0-1', '1/2-1/2'][i % 3]);
     loadFile(games.join('\n\n'), 'prebor.pgn'); fillTags(); renderAll(); setDrawer(true); openPage('pgGames');
   });
-  if (location.hash === '#editor') ready.then(openEditor);
-  if (location.hash === '#pesci') ready.then(() => { setDrawer(true); openPage('pgPawns'); });
+  if (preview === '#editor') ready.then(openEditor);
+  if (preview === '#pesci') ready.then(() => { setDrawer(true); openPage('pgPawns'); });
   // rozehrané kolo: 1. e4 d5, vybraný pěšec e4 ukazuje tah i braní
-  if (location.hash === '#pesci-hra') ready.then(() => { pwData.moves = [[12, 28], [51, 35]]; hraStart(HRY.pesci); hra.sel = 28; hra.lastText = 'Počítač: d5'; hraRender(); });
-  if (location.hash === '#vlci') ready.then(() => { setDrawer(true); openPage('pgWolves'); });
-  if (location.hash === '#vyuka') ready.then(() => { setDrawer(true); openPage('pgTeach'); });
-  if (location.hash === '#koncovky') ready.then(() => { setDrawer(true); openPage('pgMates'); });
+  if (preview === '#pesci-hra') ready.then(() => { pwData.moves = [[12, 28], [51, 35]]; hraStart(HRY.pesci); hra.sel = 28; hra.lastText = 'Počítač: d5'; hraRender(); });
+  if (preview === '#vlci') ready.then(() => { setDrawer(true); openPage('pgWolves'); });
+  if (preview === '#vyuka') ready.then(() => { setDrawer(true); openPage('pgTeach'); });
+  if (preview === '#koncovky') ready.then(() => { setDrawer(true); openPage('pgMates'); });
   // cvičení dáma a věž, vybraná dáma ukazuje, kam může
-  if (location.hash === '#koncovky-lekce') ready.then(kcLoad).then(() => kcLessonStart('rr'));
-  if (location.hash === '#koncovky-hra') ready.then(kcLoad).then(() => {
+  if (preview === '#koncovky-lekce') ready.then(kcLoad).then(() => kcLessonStart('rr'));
+  if (preview === '#koncovky-hra') ready.then(kcLoad).then(() => {
     kcData.v = 'qr'; kcData.lv.qr = 4; kcData.game = { v: 'qr', i: 0, moves: [], hints: 0, done: false };
     hraStart(HRY.koncovky); hra.sel = kcBoard(hra.pos).findIndex(p => p && p.color === 'w' && p.type === 'q'); hraRender();
   });
   // rozehraná hra za ovečku: d1-e2, c8-d7, vybraná ovečka ukazuje, kam může
-  if (location.hash === '#vlci-hra') ready.then(() => { vlData.side = 'sheep'; vlData.game = { side: 'sheep', start: 'd1', moves: [[3, 12], [58, 51]] }; hraStart(HRY.vlci); hra.sel = 12; hra.lastText = 'Počítač: c8-d7'; hraRender(); });
-  if (location.hash === '#motor') ready.then(() => { opts.engine = true; opts.engLines = 3; applyOpts(); goPath([0, 0, 0, 0, 0, 0, 0, 0]); setEngineOn(true); });
-  if (location.hash === '#varianty') ready.then(() => {
+  if (preview === '#vlci-hra') ready.then(() => { vlData.side = 'sheep'; vlData.game = { side: 'sheep', start: 'd1', moves: [[3, 12], [58, 51]] }; hraStart(HRY.vlci); hra.sel = 12; hra.lastText = 'Počítač: c8-d7'; hraRender(); });
+  if (preview === '#motor') ready.then(() => { opts.engine = true; opts.engLines = 3; applyOpts(); goPath([0, 0, 0, 0, 0, 0, 0, 0]); setEngineOn(true); });
+  if (preview === '#varianty') ready.then(() => {
     loadFile('[Event "Ukazka"]\n[White "Novak, Jan"]\n[Black "Dvorak, Petr"]\n[Result "*"]\n\n1. e4 e5 (1... c5 2. Nf3 (2. c3 d5) 2... d6) 2. Nf3 $1 Nc6 {Hlavni pokracovani} 3. Bb5 a6 $6 (3... Nf6 4. O-O) 4. Ba4 *\n\n[Event "Ukazka"]\n[White "Svoboda"]\n[Black "Cerny"]\n[Result "1/2-1/2"]\n\n1. d4 d5 1/2-1/2', 'ukazka.pgn');
     opts.comments = true; opts.variants = true; opts.nags = true; applyOpts(); goPath([0, 0, 0, 0]); $('pMoves').open = true; renderAll();
   });
-  if (location.hash === '#vse') ['undo', 'commentBtn', 'sendIcon'].forEach(id => { $(id).hidden = false; });
+  if (preview === '#vse') ['undo', 'commentBtn', 'sendIcon'].forEach(id => { $(id).hidden = false; });
   $('drawerClose').addEventListener('click', () => setDrawer(false));
   $('drawerBg').addEventListener('click', () => setDrawer(false));
   $('drawer').addEventListener('keydown', e => { if (e.key === 'Escape' && $('modal').hidden) { if (curPage !== 'pgMain') pageBack(); else setDrawer(false); } });
@@ -6181,7 +6209,19 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   // jen právě upravovaná partie a velikost souboru neomezuje malý limit úložiště localStorage, které
   // aplikace používala dřív. Kde databáze není dostupná, použije se localStorage jako záloha.
   // Když se uložení nepodaří, aplikace to řekne, aby uživatel o práci nepřišel potichu.
-  const store = { db: null, shadow: [], reset: false, migrate: false, failed: false, warned: false, retry: false };
+  const store = { db: null, shadow: [], reset: false, migrate: false, failed: false, warned: false, retry: false,
+    other: false, note: '' }; // other: soubor má otevřený jiná záložka, tahle ho nesmí přepsat; note: co se při startu nepovedlo načíst
+  const OTHER_TAB = 'PGN editor je otevřený i v jiné záložce. Změny v téhle záložce se nepamatují: pracuj v té první, nebo soubor ulož (menu, Uložit).';
+  // Zámek drží záložka, která smí zapisovat, až do svého zavření. Android má jen jedno okno a při
+  // změně motivu by zámek ještě držela stará stránka, proto se tam nepoužívá.
+  function lockStore() {
+    if (ANDROID || !navigator.locks) return Promise.resolve(true);
+    return new Promise(resolve => {
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 1000); // při obnovení stránky ho chvíli drží ta předchozí
+      navigator.locks.request('pgn-editor-soubor', { signal: ac.signal }, () => { clearTimeout(t); resolve(true); return new Promise(() => {}); })
+        .catch(e => resolve(e.name !== 'AbortError'));
+    });
+  }
   const idb = req => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
   function openDb() {
     return new Promise(resolve => {
@@ -6209,7 +6249,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   const fileMeta = () => ({ n: FILE.games.length, cur: FILE.cur, name: FILE.name, uri: FILE.uri, dirty: FILE.dirty, saveOk: FILE.saveOk });
   // done se zavolá, až je soubor bezpečně zapsaný
   function persist(done) {
-    if (!booted) return;
+    if (!booted || store.other) return;
     if (!store.db) {
       try { localStorage.setItem(STORE_KEY, JSON.stringify(Object.assign(fileMeta(), { games: FILE.games }), (k, v) => k === 'moves' ? undefined : v)); store.failed = false; }
       catch (e) { storeFailed(); }
@@ -6251,6 +6291,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     useGame(FILE.cur);
   }
   async function restore() {
+    store.other = !(await lockStore());
+    if (store.other) { store.failed = true; store.note = OTHER_TAB; }
     store.db = await openDb();
     if (store.db) {
       try {
@@ -6263,9 +6305,18 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
             store.shadow = games.slice();
             return true;
           }
+          // část partií chybí nebo je poškozená: ostatní se zachovají, poškozené záznamy se odloží stranou
+          const good = games.filter(validGame), broken = games.filter(g => !validGame(g));
+          if (broken.length && !store.other) await idb(store.db.transaction('meta', 'readwrite').objectStore('meta').put(broken, 'poskozene'));
+          store.reset = true;
+          if (!store.other) store.note = 'Z rozpracovaného souboru se podařilo načíst jen ' + good.length + ' z ' + meta.n + ' ' + plural(meta.n, 'partie', 'partií', 'partií') + '. Zkontroluj ho a ulož.';
+          if (good.length) { adoptFile(Object.assign({}, meta, { games: good, dirty: true })); return true; }
         }
-      } catch (e) {}
-      store.reset = true;
+        store.reset = true;
+      } catch (e) { // databázi teď nejde přečíst: nic se v ní nemaže, příště se zkusí znovu
+        store.db = null;
+        store.note = 'Rozpracovaný soubor se nepodařilo načíst z paměti. Zavři aplikaci a otevři ji znovu. Změny, které teď uděláš, ulož do souboru.';
+      }
     }
     if (!restoreLegacy()) return false;
     store.migrate = !!store.db;
@@ -6335,6 +6386,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     renderPlayersCount();
     document.body.classList.remove('booting');
     bootDone();
+    if (store.note) { if ($('modal').hidden) showInfo('Rozpracovaný soubor', store.note); else toast(store.note, 'err'); }
   })();
 })();
 </script>

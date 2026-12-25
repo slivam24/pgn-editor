@@ -32,6 +32,19 @@ test('do souboru jde jen ASCII, hlavička bez uvozovek a hranatých závorek', (
   assert.ok(/^[\x0A\x20-\x7E]*$/.test(out));
 });
 
+test('záloha drží celý text, uložení do ASCII ztrátu ohlásí', () => {
+  const src = '[White "Карпов, Анатолий"]\n[Black "Dvořák \\"Petr\\""]\n[Result "*"]\n\n1. e4 {Ход [%clk 1:00:00] „dobrý“} *\n';
+  const g = PGN.parseFile(src).games[0];
+  const full = PGN.gamePgn(g, true).pgn, again = PGN.parseFile(full).games[0];
+  assert.equal(again.headers.White, 'Карпов, Анатолий');
+  assert.equal(again.headers.Black, "Dvořák 'Petr'");
+  assert.equal(again.root.ch[0].c, 'Ход [%clk 1:00:00] „dobrý“');
+  assert.equal(PGN.gamePgn(g).lost, true);
+  assert.equal(PGN.gamePgn(PGN.parseFile(HEAD + '1. e4 {Pěkný tah – „ß“ ł…} *').games[0]).lost, false);
+  const two = PGN.parseFile(HEAD + '1. e4 *\n\n' + src).games; // neotevřená partie
+  assert.equal(PGN.gamePgn(two[1]).lost, true);
+});
+
 test('značky [%clk], [%eval] a [%cal] v komentářích zůstanou', () => {
   const { out } = round('[Event "R"]\n\n1. e4 { [%eval 0.3] [%clk 0:05:00] } 1... e5 { [%clk 0:04:58] } 2. Nf3 { [%cal Gf3e5] útok } *\n');
   assert.equal(moveText(out), '1. e4 {[%eval 0.3] [%clk 0:05:00]} 1... e5 {[%clk 0:04:58]} 2. Nf3 {[%cal Gf3e5] utok} *');
