@@ -4321,7 +4321,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     useGame(bk.file.cur || 0);
     fillTags(); renderAll();
     busy('Obnovuji ze zálohy…');
-    persist(() => location.reload()); // nastavení se načte při novém startu stránky
+    persist(() => location.reload(), // nastavení se načte při novém startu stránky
+      () => { busy(''); toast('Záloha je otevřená, ale do paměti telefonu se neuložila. Ulož ji do souboru.', 'err'); });
   }
 
   /* ---------- Partie v souboru ---------- */
@@ -6210,7 +6211,9 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   // aplikace používala dřív. Kde databáze není dostupná, použije se localStorage jako záloha.
   // Když se uložení nepodaří, aplikace to řekne, aby uživatel o práci nepřišel potichu.
   const store = { db: null, shadow: [], reset: false, migrate: false, failed: false, warned: false, retry: false,
-    other: false, note: '' }; // other: soubor má otevřený jiná záložka, tahle ho nesmí přepsat; note: co se při startu nepovedlo načíst
+    other: false, note: '', sample: 0 }; // other: soubor má otevřený jiná záložka, tahle ho nesmí přepsat; note: co se při startu nepovedlo načíst;
+  // sample: gen ukázkové partie
+  const NO_DB = 'Paměť telefonu teď neodpovídá, rozpracovaný soubor se proto neotevřel. Nesmazal se: zavři aplikaci a otevři ji znovu. Co teď uděláš, se ti pak nabídne.';
   const OTHER_TAB = 'PGN editor je otevřený i v jiné záložce. Změny v téhle záložce se nepamatují: pracuj v té první, nebo soubor ulož (menu, Uložit).';
   // Zámek drží záložka, která smí zapisovat, až do svého zavření. Android má jen jedno okno a při
   // změně motivu by zámek ještě držela stará stránka, proto se tam nepoužívá.
@@ -6227,7 +6230,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     return new Promise(resolve => {
       let done = false;
       const fin = db => { if (done) { if (db) db.close(); return; } done = true; resolve(db); };
-      setTimeout(() => fin(null), 4000); // databáze, která neodpovídá, nesmí zablokovat start aplikace
+      setTimeout(() => { if (!done) store.note = NO_DB; fin(null); }, 4000); // databáze, která neodpovídá, nesmí zablokovat start aplikace
       try {
         const rq = indexedDB.open('pgn-editor', 1);
         rq.onupgradeneeded = () => { rq.result.createObjectStore('games'); rq.result.createObjectStore('meta'); };
@@ -6247,12 +6250,15 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   }
   const gameRec = g => { const o = Object.assign({}, g); delete o.moves; return o; };
   const fileMeta = () => ({ n: FILE.games.length, cur: FILE.cur, name: FILE.name, uri: FILE.uri, dirty: FILE.dirty, saveOk: FILE.saveOk });
-  // done se zavolá, až je soubor bezpečně zapsaný
-  function persist(done) {
+  // done se zavolá, až je soubor bezpečně zapsaný, fail, když se zápis nepovedl
+  function persist(done, fail) {
+    const failed = () => { storeFailed(); if (fail) fail(); };
     if (!booted || store.other) return;
     if (!store.db) {
-      try { localStorage.setItem(STORE_KEY, JSON.stringify(Object.assign(fileMeta(), { games: FILE.games }), (k, v) => k === 'moves' ? undefined : v)); store.failed = false; }
-      catch (e) { storeFailed(); }
+      // netknutá ukázka se neukládá, příště by se nabízela jako rozdělaná práce
+      if (FILE.gen === store.sample && !FILE.dirty) return;
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(Object.assign(fileMeta(), { games: FILE.games, fallback: true }), (k, v) => k === 'moves' ? undefined : v)); store.failed = false; }
+      catch (e) { failed(); return; }
       if (done) done();
       return;
     }
@@ -6276,13 +6282,13 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
           try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(OLD_STORE_KEY); } catch (e) {}
         }
       };
-      tx.onabort = storeFailed;
+      tx.onabort = failed;
       store.retry = false;
     } catch (e) {
       // spojení s databází mohl systém zavřít: jednou se zkusí otevřít znovu, teprve potom se hlásí chyba
-      if (store.retry) { storeFailed(); return; }
+      if (store.retry) { failed(); return; }
       store.retry = true;
-      openDb().then(db => { if (!db) { storeFailed(); return; } store.db = db; store.shadow = []; persist(); });
+      openDb().then(db => { if (!db) { failed(); return; } store.db = db; store.shadow = []; persist(done, fail); });
     }
   }
   const validGame = g => g && g.headers && typeof g.startFen === 'string' && (isLazy(g) || (g.root && Array.isArray(g.root.ch)));
@@ -6315,12 +6321,23 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
         store.reset = true;
       } catch (e) { // databázi teď nejde přečíst: nic se v ní nemaže, příště se zkusí znovu
         store.db = null;
-        store.note = 'Rozpracovaný soubor se nepodařilo načíst z paměti. Zavři aplikaci a otevři ji znovu. Změny, které teď uděláš, ulož do souboru.';
+        store.note = NO_DB;
       }
     }
     if (!restoreLegacy()) return false;
     store.migrate = !!store.db;
     return true;
+  }
+  // Práce ze spuštění, kdy databáze neodpovídala, zůstala v localStorage. Nabídne se k otevřenému souboru
+  // a smaže se, až je v databázi. Když ji uživatel odmítne, nabídne se příště znovu.
+  async function offerFallback() {
+    if (!store.db || store.other || store.migrate) return;
+    let f = null;
+    try { f = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) {}
+    if (!f || !f.fallback || !Array.isArray(f.games)) return;
+    const games = f.games.filter(g => validGame(g) && !isEmptyGame(g));
+    if (!games.length) return;
+    if (await receiveGames({ games }, 'Obnoveno z minulého spuštění', ' z minulého spuštění', 'Práce z minulého spuštění', 'Paměť telefonu tehdy neodpovídala. Zachovalo se: ')) { store.migrate = true; persist(); }
   }
   // Soubor uložený starší verzí aplikace v localStorage
   function restoreLegacy() {
@@ -6379,14 +6396,15 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   (async () => {
     let ok = false;
     try { ok = await restore(); } catch (e) {}
-    if (!ok) adoptFile({ games: PGN.parseFile(SAMPLE).games, dirty: false });
+    if (!ok) { adoptFile({ games: PGN.parseFile(SAMPLE).games, dirty: false }); store.sample = FILE.gen; }
     booted = true;
     fillTags();
     renderAll();
     renderPlayersCount();
     document.body.classList.remove('booting');
-    bootDone();
     if (store.note) { if ($('modal').hidden) showInfo('Rozpracovaný soubor', store.note); else toast(store.note, 'err'); }
+    try { await offerFallback(); } catch (e) {}
+    bootDone(); // soubor z jiné aplikace počká, až se rozhodne o předchozí práci
   })();
 })();
 </script>
