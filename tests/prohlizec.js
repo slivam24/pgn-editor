@@ -23,7 +23,7 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     fs.createReadStream(file).pipe(res);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const URL = 'http://127.0.0.1:' + server.address().port + '/index.html';
+  const URL = 'http://localhost:' + server.address().port + '/index.html';
   try {
     puppeteer = require('puppeteer-core');
     browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -853,6 +853,108 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-koncovky')).lessons.rr), true);
     await click(page, 'hraEnd');
     assert.match(await page.$eval('#kcList .kc-var[data-v="rr"] .kc-learn', e => e.textContent), /^✓ Jak na to$/);
+  });
+
+  await step('web bez Androidu: soubor i záloha se stáhnou, záloha drží diakritiku i azbuku', async page => {
+    await page.evaluateOnNewDocument(() => {
+      window.__dl = {};
+      const blobs = {}, make = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = b => { const u = make(b); blobs[u] = b; return u; };
+      HTMLAnchorElement.prototype.click = function () { blobs[this.href].text().then(t => { window.__dl[this.download] = t; }); };
+    });
+    await open(page);
+    await paste(page, game(1, '1. e4 {Хороший ход} e5 *').replace('Novák, Jan 1', 'Карпов, Анатолий'));
+    await click(page, 'saveFile');
+    await page.waitForFunction(() => !document.getElementById('modal').hidden, { timeout: 5000 });
+    assert.equal(await text(page, 'modalTitle'), 'Část textu se neuloží');
+    await click(page, 'modalCancel');
+    await pause(100);
+    assert.deepEqual(await page.evaluate(() => window.__dl), {}, 'zrušené uložení nic nestáhne');
+    await click(page, 'backupSave');
+    await page.waitForFunction(() => Object.keys(window.__dl).some(k => /\.json$/.test(k)), { timeout: 5000 });
+    const pgn = await page.evaluate(() => JSON.parse(Object.values(window.__dl)[0]).file.pgn);
+    assert.match(pgn, /Карпов, Анатолий/); assert.match(pgn, /Dvořák, Petr/); assert.match(pgn, /\{Хороший ход\}/);
+    await paste(page, game(1, '1. e4 e5 *'));
+    await click(page, 'saveFile'); // samotná diakritika se převede, na nic se neptá
+    await page.waitForFunction(() => Object.keys(window.__dl).some(k => /\.pgn$/.test(k)), { timeout: 5000 });
+    assert.equal(await page.$eval('#fileWarn', e => e.hidden), true, 'soubor je uložený');
+  });
+
+  await step('chybějící partie v paměti: ostatní zůstanou a aplikace upozorní', async page => {
+    await open(page);
+    await paste(page, [1, 2, 3, 4].map(i => game(i, '1. e4 e5 *')).join(''));
+    await pause(200);
+    await page.evaluate(() => new Promise(r => { const q = indexedDB.open('pgn-editor', 1); q.onsuccess = () => {
+      const t = q.result.transaction('games', 'readwrite'); t.objectStore('games').delete(1); t.objectStore('games').put({ vadna: 1 }, 2);
+      t.oncomplete = () => { q.result.close(); r(); }; }; }));
+    await open(page);
+    assert.match(await text(page, 'fileInfo'), /^2 partie/);
+    assert.match(await text(page, 'modalText'), /jen 2 z 4 partií/);
+    await click(page, 'modalOk');
+    await pause(200);
+    const bad = await page.evaluate(() => new Promise(r => { const q = indexedDB.open('pgn-editor', 1); q.onsuccess = () => { const g = q.result.transaction('meta').objectStore('meta').get('poskozene'); g.onsuccess = () => { q.result.close(); r(g.result); }; }; }));
+    assert.deepEqual(bad, [{ vadna: 1 }], 'poškozený záznam se nezahodil');
+    await open(page);
+    assert.match(await text(page, 'fileInfo'), /^2 partie/);
+    assert.equal(await page.$eval('#modal', e => e.hidden), true, 'podruhé už je soubor v pořádku');
+  });
+
+  await step('druhá záložka nepřepíše soubor první', async page => {
+    await open(page);
+    await paste(page, [1, 2, 3].map(i => game(i, '1. e4 e5 *')).join(''));
+    const second = await page.browserContext().newPage();
+    await open(second);
+    assert.match(await text(second, 'modalText'), /v jiné záložce/);
+    await click(second, 'modalOk');
+    await paste(second, game(9, '1. d4 *'));
+    await pause(200);
+    await second.close();
+    await page.bringToFront();
+    await tap(page, 'g1'); await tap(page, 'f3');
+    await pause(200);
+    await open(page);
+    assert.match(await text(page, 'fileInfo'), /^3 partie/);
+    assert.match(await pgnOut(page), /1\. e4 e5 2\. Nf3 /);
+    assert.equal(await page.$eval('#modal', e => e.hidden), true, 'po obnovení stránky žádné upozornění');
+  });
+
+  await step('odkaz s #partie na veřejné adrese soubor nepřepíše', async page => {
+    const site = URL.replace('localhost', '127.0.0.1');
+    const go = async hash => { await page.goto('about:blank'); await page.goto(site + hash, { waitUntil: 'load' }); await page.waitForFunction(() => !document.body.classList.contains('booting')); };
+    await go('');
+    await paste(page, game(1, '1. e4 e5 *'));
+    await pause(200);
+    for (const hash of ['#partie', '#varianty']) { await go(hash); await pause(200); assert.match(await text(page, 'fileInfo'), /^1 partie/); }
+  });
+
+  await step('přeskočení během řešení: další úloha se sama nevyřeší', async page => {
+    await page.evaluateOnNewDocument(() => localStorage.setItem('pgn-vyuka', JSON.stringify({ rating: 1000, n: 0, clean: 0, seen: [], wrong: [], th: {}, level: 'auto', theme: '' })));
+    await open(page);
+    await click(page, 'lvStart');
+    await page.waitForFunction(() => /Najdi/.test(document.getElementById('puzMsg').textContent), { timeout: 10000 });
+    await click(page, 'puzShow');
+    await click(page, 'puzNext');
+    await pause(4000);
+    assert.match(await text(page, 'puzMsg'), /na tahu\. Najdi nejlepší tah/);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pgn-vyuka')).n), 0);
+  });
+
+  await step('kontrola partie: přepnutí na jinou partii ji přeruší, jinak označí chyby', async page => {
+    await page.evaluateOnNewDocument(() => localStorage.setItem('pgn-opts', JSON.stringify({ engine: true })));
+    await open(page);
+    const short = '1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0';
+    await paste(page, game(1) + game(2, short));
+    const check = async () => { await click(page, 'engCheck'); await page.waitForFunction(() => !document.getElementById('chModal').hidden); await page.$eval('#chBtns button', e => e.click()); };
+    const second = async () => { await click(page, 'menuBtn'); await page.$eval('[data-page=pgGames]', e => e.click()); await page.$$eval('#gamesList button', b => b[1].click()); };
+    await click(page, 'engineBtn');
+    await check();
+    await page.waitForFunction(() => /Kontroluji/.test(document.getElementById('engInfo').textContent), { timeout: 20000, polling: 20 });
+    await second();
+    await page.waitForFunction(() => /Kontrola přerušena/.test(document.getElementById('toast').textContent), { timeout: 20000 });
+    assert.equal(await page.$eval('#modal', e => e.hidden), true);
+    await check();
+    await page.waitForFunction(() => document.getElementById('modalTitle').textContent === 'Kontrola dokončena' && !document.getElementById('modal').hidden, { timeout: 30000 });
+    assert.match(await pgnOut(page), /3\.\.\. ?Nf6 \$4|3\. Qh5( \$\d)? .*Nf6 \$4/);
   });
 
   await step('nepovedené uložení do paměti telefonu se ohlásí', async page => {
