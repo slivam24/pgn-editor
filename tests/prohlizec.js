@@ -1003,6 +1003,55 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     assert.equal(await page.$eval('#chModal', e => e.hidden), true);
   });
 
+  await step('hlasové zadávání: věty se převedou na správné tahy', async page => {
+    await page.evaluateOnNewDocument(() => { window.SpeechRecognition = class { start() {} abort() {} }; });
+    await open(page);
+    const say = async (...cands) => {
+      if (await page.$eval('#micBtn', e => !e.classList.contains('on'))) await click(page, 'micBtn');
+      await page.evaluate(c => window.onVoiceResult(JSON.stringify(c)), cands);
+      return text(page, 'voiceText');
+    };
+    const position = fen => paste(page, '[SetUp "1"]\n[FEN "' + fen + '"]\n[Result "*"]\n\n*');
+    await paste(page, game(1, '*'));
+    for (const v of ['e4', 'e 5', 'jezdec f3', 'nesmysl', 'kůň c6', 'střelec bé pět', 'jezdec f6', 'malá rošáda']) await say(v);
+    assert.match(await pgnOut(page), /1\. e4 e5 2\. Nf3 Nc6 3\. Bb5 Nf6 4\. O-O /);
+    await say('zpět');
+    assert.match(await text(page, 'counter'), /3 z 4/);
+    assert.match(await say('dáma h5'), /^Nerozuměl jsem/); // nemožný tah se nezahraje
+    await paste(page, game(1, '*'));
+    await say('něco jiného', 'd4 d5 jezdec c3'); // druhý přepis, víc tahů v jedné větě
+    assert.match(await pgnOut(page), /1\. d4 d5 2\. Nc3 /);
+    await position('3r3k/8/8/3p4/4P3/8/8/3R3K w - - 0 1'); // na d5 může brát věž i pěšec
+    await say('věž bere d5');
+    assert.match(await pgnOut(page), /1\. Rxd5 /);
+    await position('7k/P7/8/8/8/8/8/K7 w - - 0 1');
+    await say('a8 jezdec');
+    assert.match(await pgnOut(page), /1\. a8=N /);
+    await position('7k/8/8/8/8/8/8/KN3N2 w - - 0 1'); // nejednoznačný tah: aplikace se zeptá
+    await page.evaluate(() => { window.onVoiceResult(JSON.stringify(['jezdec d2'])); });
+    await page.waitForFunction(() => !document.getElementById('chModal').hidden, { timeout: 5000 });
+    assert.equal(await page.$$eval('#chBtns button', b => b.length), 2);
+  });
+
+  await step('odeslání na webu otevře poštovní aplikaci, dlouhá partie jde přes schránku', async page => {
+    await page.evaluateOnNewDocument(() => {
+      window.__mail = []; window.__clip = '';
+      HTMLAnchorElement.prototype.click = function () { window.__mail.push(this.href); };
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__clip = t; } } });
+    });
+    await open(page);
+    await page.$eval('#setEmail', e => { e.value = 'trener@example.com'; e.dispatchEvent(new Event('input')); });
+    const send = async n => { await click(page, 'sendMail'); await page.waitForFunction(k => window.__mail.length === k, { timeout: 5000 }, n); return page.evaluate(() => decodeURIComponent(window.__mail[window.__mail.length - 1])); };
+    await paste(page, game(1, '1. e4 e5 *'));
+    const short = await send(1);
+    assert.match(short, /^mailto:trener@example\.com\?subject=Partie Novák - Dvořák/);
+    assert.match(short, /1\. e4 e5 1-0/);
+    assert.doesNotMatch(short, /příloze/);
+    await paste(page, game(1, '1. e4 {' + 'dlouhy komentar '.repeat(150) + '} e5 *'));
+    assert.doesNotMatch(await send(2), /dlouhy/);
+    assert.match(await page.evaluate(() => window.__clip), /1\. e4 \{dlouhy/);
+  });
+
   await step('nepovedené uložení do paměti telefonu se ohlásí', async page => {
     await open(page);
     await paste(page, game(1, '1. e4 e5 *'));

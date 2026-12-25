@@ -834,7 +834,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     </nav>
     <input type="file" id="fileInput" accept=".pgn,.txt,text/plain,application/x-chess-pgn" hidden>
     <div hidden>
-      <span id="sendTo"></span><span id="sendSubject"></span><a id="mailtoLink" href="#" hidden></a><span id="sendNote"></span>
+      <span id="sendTo"></span><span id="sendSubject"></span>
       <p id="msg"></p><p id="sendMsg"></p>
     </div>
   </section>
@@ -1908,6 +1908,24 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   /* ---------- Šachovnice ---------- */
   // Pozice, se kterou se na šachovnici právě hraje: úloha ve Výuce, jinak zobrazený tah partie
   function boardGame() { return puz ? puz.chess : gameAt(state.ply); }
+  // Pole a souřadnice společné pro partii, výuku, hry i rozestavení. fill doplní obsah pole a vrátí jeho popis.
+  function drawSquares(flipped, fill) {
+    const files = 'abcdefgh';
+    boardEl.innerHTML = '';
+    for (let vr = 0; vr < 8; vr++) for (let vc = 0; vc < 8; vc++) {
+      const r = flipped ? 7 - vr : vr, c = flipped ? 7 - vc : vc, sq = files[c] + (8 - r);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sq ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+      btn.dataset.sq = sq;
+      const label = fill(btn, sq, r, c);
+      if (vr === 7) addMark(btn, 'coord file').textContent = files[c];
+      if (vc === 0) addMark(btn, 'coord rank').textContent = 8 - r;
+      btn.setAttribute('aria-label', label);
+      boardEl.appendChild(btn);
+    }
+  }
+  function addMark(btn, cls) { const e = document.createElement('span'); e.className = cls; btn.appendChild(e); return e; }
   function renderBoard() {
     if (editor) { renderEditorBoard(); return; }
     if (drill) { renderDrillBoard(); return; }
@@ -1921,42 +1939,18 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     const targets = selected ? g.moves({ square: selected, verbose: true }) : [];
     const inCheck = g.in_check();
     const turn = g.turn();
-    const files = 'abcdefgh';
-    boardEl.innerHTML = '';
-    for (let vr = 0; vr < 8; vr++) {
-      for (let vc = 0; vc < 8; vc++) {
-        const r = flipped ? 7 - vr : vr;
-        const c = flipped ? 7 - vc : vc;
-        const sq = files[c] + (8 - r);
-        const p = board[r][c];
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sq ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
-        btn.dataset.sq = sq;
-        if (last && (last.from === sq || last.to === sq)) btn.classList.add('last');
-        if (selected === sq) btn.classList.add('sel');
-        if (puz && puz.hint === sq) btn.classList.add('hint');
-        if (puz && puz.bad === sq) btn.classList.add('bad');
-    if (puz && puz.pre && puz.pre.to === sq) btn.classList.add('pre');
-        if (inCheck && p && p.type === 'k' && p.color === turn) btn.classList.add('check');
-        let label = sq;
-        if (p) {
-          const s = document.createElement('span');
-          s.className = 'piece p-' + p.color + p.type;
-          btn.appendChild(s);
-          label += ', ' + (p.color === 'w' ? 'bílý ' : 'černý ') + NAMES[p.type];
-        }
-        if (targets.some(m => m.to === sq)) {
-          const mark = document.createElement('span');
-          mark.className = p ? 'ring' : 'dot';
-          btn.appendChild(mark);
-        }
-        if (vr === 7) { const f = document.createElement('span'); f.className = 'coord file'; f.textContent = files[c]; btn.appendChild(f); }
-        if (vc === 0) { const k = document.createElement('span'); k.className = 'coord rank'; k.textContent = 8 - r; btn.appendChild(k); }
-        btn.setAttribute('aria-label', label);
-        boardEl.appendChild(btn);
-      }
-    }
+    drawSquares(flipped, (btn, sq, r, c) => {
+      const p = board[r][c];
+      if (last && (last.from === sq || last.to === sq)) btn.classList.add('last');
+      if (selected === sq) btn.classList.add('sel');
+      if (puz && puz.hint === sq) btn.classList.add('hint');
+      if (puz && puz.bad === sq) btn.classList.add('bad');
+      if (puz && puz.pre && puz.pre.to === sq) btn.classList.add('pre');
+      if (inCheck && p && p.type === 'k' && p.color === turn) btn.classList.add('check');
+      if (p) addMark(btn, 'piece p-' + p.color + p.type);
+      if (targets.some(m => m.to === sq)) addMark(btn, p ? 'ring' : 'dot');
+      return sq + (p ? ', ' + (p.color === 'w' ? 'bílý ' : 'černý ') + NAMES[p.type] : '');
+    });
     if (puz) return;
     analyzeCurrent();
     drawArrow();
@@ -2380,8 +2374,15 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     if (r.firstError) notice = PGN.errorText(r.firstError);
     return r;
   }
+  function rememberPlayers(games) {
+    if (!opts.players) return;
+    const ns = new Set();
+    games.forEach(g => ['White', 'Black'].forEach(t => { const v = g.headers[t]; if (v && v !== '?') ns.add(v); }));
+    players = [...ns].concat(players.filter(p => !ns.has(p))).slice(0, 1000);
+    savePlayers();
+  }
   function afterLoad(r, label) {
-    if (opts.players) { const ns = new Set(); r.games.forEach(g => ['White', 'Black'].forEach(t => { const v = g.headers[t]; if (v && v !== '?') ns.add(v); })); players = [...ns].concat(players.filter(p => !ns.has(p))).slice(0, 1000); savePlayers(); }
+    rememberPlayers(r.games);
     fillTags(); renderAll();
     if (drawerOpen()) setDrawer(false);
     const n = r.games.length;
@@ -2707,29 +2708,21 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   window.drillState = () => drill; // jen pro automatické zkoušky
   function drillMsg(t, kind) { const m = $('drMsg'); m.textContent = t; m.className = 'puz-msg' + (kind ? ' ' + kind : ''); }
   function renderDrillBoard() {
-    const files = 'abcdefgh', d = drill;
+    const d = drill;
     const mv = d.done ? [] : FG.moves(d.lv, d.sq, d.black);
-    boardEl.innerHTML = '';
-    for (let vr = 0; vr < 8; vr++) for (let vc = 0; vc < 8; vc++) {
-      const r = vr, c = vc, sq = files[c] + (8 - r), i = FG.idx(sq);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sq ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
-      btn.dataset.sq = sq;
+    drawSquares(false, (btn, sq, r) => {
+      const i = FG.idx(sq);
       if (d.last && (d.last.from === i || d.last.to === i)) btn.classList.add('last');
       if (d.warn.indexOf(sq) !== -1) btn.classList.add('warn');
       let label = sq;
-      if (i === d.sq) { const s = document.createElement('span'); s.className = 'piece p-w' + d.lv.piece; btn.appendChild(s); btn.classList.add('sel'); label += ', bílá figura'; }
-      else if (d.black[sq]) { const s = document.createElement('span'); s.className = 'piece p-b' + d.black[sq]; btn.appendChild(s); label += ', černý ' + NAMES[d.black[sq]]; }
-      else if (d.stars.indexOf(sq) !== -1) { const s = document.createElement('span'); s.className = 'star'; btn.appendChild(s); label += ', hvězdička'; }
-      if (d.lv.target && !d.done && (sq === d.lv.target || (d.lv.target === '8' && r === 0)) && i !== d.sq) { const f = document.createElement('span'); f.className = 'flag'; btn.appendChild(f); label += ', cíl'; }
+      if (i === d.sq) { addMark(btn, 'piece p-w' + d.lv.piece); btn.classList.add('sel'); label += ', bílá figura'; }
+      else if (d.black[sq]) { addMark(btn, 'piece p-b' + d.black[sq]); label += ', černý ' + NAMES[d.black[sq]]; }
+      else if (d.stars.indexOf(sq) !== -1) { addMark(btn, 'star'); label += ', hvězdička'; }
+      if (d.lv.target && !d.done && (sq === d.lv.target || (d.lv.target === '8' && r === 0)) && i !== d.sq) { addMark(btn, 'flag'); label += ', cíl'; }
       const m = mv.find(x => x.to === i);
-      if (m) { const k = document.createElement('span'); k.className = m.capture ? 'ring' : 'dot'; btn.appendChild(k); }
-      if (vr === 7) { const f = document.createElement('span'); f.className = 'coord file'; f.textContent = files[c]; btn.appendChild(f); }
-      if (vc === 0) { const k = document.createElement('span'); k.className = 'coord rank'; k.textContent = 8 - r; btn.appendChild(k); }
-      btn.setAttribute('aria-label', label);
-      boardEl.appendChild(btn);
-    }
+      if (m) addMark(btn, m.capture ? 'ring' : 'dot');
+      return label;
+    });
   }
   function drillTap(sq) {
     const d = drill;
@@ -2888,34 +2881,23 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
 
   function hraRender() { renderBoard(); hraPanel(); }
   function renderHraBoard() {
-    const h = hra, g = h.g, files = 'abcdefgh', view = g.view && g.view(h); // view: jiná pozice k zobrazení (ukázka)
+    const h = hra, g = h.g, view = g.view && g.view(h); // view: jiná pozice k zobrazení (ukázka)
     const pos = view ? view.pos : h.pos || h.preview, last = view ? view.last : h.last;
     const targets = h.sel !== null && !h.over && h.pos ? g.R.legalMoves(h.pos).filter(m => m.from === h.sel) : [];
-    boardEl.innerHTML = '';
-    for (let vr = 0; vr < 8; vr++) for (let vc = 0; vc < 8; vc++) {
-      const sq = files[vc] + (8 - vr), i = g.R.idx(sq);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sq ' + ((vr + vc) % 2 === 0 ? 'light' : 'dark');
-      btn.dataset.sq = sq;
+    drawSquares(false, (btn, sq) => {
+      const i = g.R.idx(sq);
       if (g.dim && g.dim(i)) btn.classList.add('off');
       if (last && (last.from === i || last.to === i)) btn.classList.add('last');
       if (h.sel === i) btn.classList.add('sel');
       if ((h.over && !view && g.endHint(h, i)) || (h.pick && h.pick.indexOf(i) !== -1) || (h.hint && !h.over && (h.hint.from === i || h.hint.to === i)) || (g.marks && g.marks(h, i))) btn.classList.add('hint');
-      let label = sq;
-      const pc = pos && g.piece(pos, i);
+      const pc = pos && g.piece(pos, i), m = targets.find(x => x.to === i);
       if (pc) {
-        const s = document.createElement('span'); s.className = 'piece ' + pc.cls; btn.appendChild(s);
+        const s = addMark(btn, 'piece ' + pc.cls);
         if (!view && last && last.to === i && h.landed !== h.moves.length) s.classList.add('land');
-        label += ', ' + pc.label;
       }
-      const m = targets.find(x => x.to === i);
-      if (m) { const k = document.createElement('span'); k.className = m.capture ? 'ring' : 'dot'; btn.appendChild(k); }
-      if (vr === 7) { const f = document.createElement('span'); f.className = 'coord file'; f.textContent = files[vc]; btn.appendChild(f); }
-      if (vc === 0) { const k = document.createElement('span'); k.className = 'coord rank'; k.textContent = 8 - vr; btn.appendChild(k); }
-      btn.setAttribute('aria-label', label);
-      boardEl.appendChild(btn);
-    }
+      if (m) addMark(btn, m.capture ? 'ring' : 'dot');
+      return sq + (pc ? ', ' + pc.label : '');
+    });
     if (!view) h.landed = h.moves.length;
   }
   // Panel pod šachovnicí: zpráva, skóre (hra dodá title, left, right, mid, next) a pomocný text
@@ -4527,7 +4509,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     FILE.games = keep.concat(r.games);
     useGame(keep.length, flipped);
     if (r.firstError) notice = PGN.errorText(r.firstError);
-    if (opts.players) { const ns = new Set(); r.games.forEach(g => ['White', 'Black'].forEach(t => { const v = g.headers[t]; if (v && v !== '?') ns.add(v); })); players = [...ns].concat(players.filter(p => !ns.has(p))).slice(0, 1000); savePlayers(); }
+    rememberPlayers(r.games);
     fillTags(); renderAll(); renderGames(true);
     const n = r.games.length;
     toast('Přidáno ' + n + ' ' + plural(n, 'partie', 'partie', 'partií') + (from || ' ze souboru ' + (name || '')) + '.');
@@ -4640,23 +4622,11 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     });
   }
   function renderEditorBoard() {
-    const files = 'abcdefgh';
-    boardEl.innerHTML = '';
-    for (let vr = 0; vr < 8; vr++) {
-      for (let vc = 0; vc < 8; vc++) {
-        const r = state.flipped ? 7 - vr : vr, c = state.flipped ? 7 - vc : vc;
-        const sq = files[c] + (8 - r), p = editor.b[sq];
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sq ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
-        btn.dataset.sq = sq;
-        if (p) { const s = document.createElement('span'); s.className = 'piece ' + pieceCls(p); btn.appendChild(s); }
-        if (vr === 7) { const f = document.createElement('span'); f.className = 'coord file'; f.textContent = files[c]; btn.appendChild(f); }
-        if (vc === 0) { const k = document.createElement('span'); k.className = 'coord rank'; k.textContent = 8 - r; btn.appendChild(k); }
-        btn.setAttribute('aria-label', sq + (p ? ', ' + (p === p.toUpperCase() ? 'bílý ' : 'černý ') + NAMES[p.toLowerCase()] : ''));
-        boardEl.appendChild(btn);
-      }
-    }
+    drawSquares(state.flipped, (btn, sq) => {
+      const p = editor.b[sq];
+      if (p) addMark(btn, 'piece ' + pieceCls(p));
+      return sq + (p ? ', ' + (p === p.toUpperCase() ? 'bílý ' : 'černý ') + NAMES[p.toLowerCase()] : '');
+    });
     renderEditorControls();
   }
   function editSquare(sq) {
@@ -5550,13 +5520,23 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     if (extra.length) sub += ' (' + extra.join(', ') + ')';
     return sub;
   }
-  function mailBody(pgn, scope) {
-    if (scope === 'all') {
-      const n = exportGames().length;
-      return 'Posílám ' + n + ' ' + plural(n, 'partii', 'partie', 'partií') + '.\nPGN je v příloze a níže jako text.\n\n' + pgn;
-    }
-    return 'Posílám partii ' + state.headers.White + ' - ' + state.headers.Black + '.\n' +
-      'PGN je v příloze a níže jako text.\n\n' + pgn;
+  function mailBody(pgn, scope, noFile) {
+    const n = scope === 'all' ? exportGames().length : 1;
+    return (scope === 'all' ? 'Posílám ' + n + ' ' + plural(n, 'partii', 'partie', 'partií') : 'Posílám partii ' + state.headers.White + ' - ' + state.headers.Black) +
+      '.\nPGN je ' + (noFile ? '' : 'v příloze a ') + 'níže jako text.\n\n' + pgn;
+  }
+  // Běžný web: připraví zprávu v poštovní aplikaci. Přílohu takový odkaz neumí, PGN je v textu.
+  function openMailto(pgn, scope) {
+    const open = text => {
+      const a = document.createElement('a');
+      a.href = 'mailto:' + encodeURIComponent(email) + '?subject=' + encodeURIComponent(mailSubject(scope)) + '&body=' + encodeURIComponent(text.replace(/\n/g, '\r\n'));
+      if (a.href.length > 2000) return false; // delší odkaz část poštovních aplikací (hlavně ve Windows) neotevře
+      a.click();
+      return true;
+    };
+    if (open(mailBody(pgn, scope, true))) { sendMsg('E-mail je připravený v poštovní aplikaci, odešli ho tam.', 'ok'); return; }
+    copyText(pgn, 'PGN je na odkaz moc dlouhé. Je ve schránce, vlož ho do zprávy.', m => { open(''); sendMsg(m, 'ok'); },
+      () => sendMsg('PGN je na odeslání odkazem moc dlouhé. Ulož soubor a přilož ho k e-mailu.', 'err'));
   }
   function attachName(scope) { return fileName(scope === 'all').replace(/\.txt$/, ''); }
   function toBase64(str) {
@@ -5595,27 +5575,17 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     renderPlayers();
     $('sendTo').textContent = email || (ANDROID ? '(vybereš při sdílení)' : '(není vyplněno)');
     $('sendSubject').textContent = mailSubject();
-    const pgn = buildPgn();
-    $('mailtoLink').href = 'mailto:' + encodeURIComponent(email) + '?subject=' + encodeURIComponent(mailSubject()) + '&body=' + encodeURIComponent(mailBody(pgn));
   }
 
-  let mcp = null;
+  let mcp = null; // odeslání přes Gmail, jen když stránka běží v claude.ai
   (async () => {
-    if (ANDROID) {
-      $('sendNote').textContent = 'Bez vyplněné adresy se otevře sdílení Androidu a partii pošleš kamkoli (e-mail, WhatsApp, Disk…). S adresou v Nastavení se rovnou otevře poštovní aplikace s vyplněným příjemcem. PGN je vždy v textu i jako příloha .pgn.';
-      return;
-    }
-    try { if (window.claude && window.claude.use) mcp = await window.claude.use('mcp'); } catch (e) { mcp = null; }
-    if (!mcp) {
-      $('mailtoLink').hidden = false;
-      $('sendNote').textContent = 'Přímé odeslání tady teď není dostupné. Tlačítko Otevřít v poštovní aplikaci připraví e-mail s partií v textu, přílohu ale neumí. Adresu změníš v Nastavení.';
-    }
+    try { if (!ANDROID && window.claude && window.claude.use) mcp = await window.claude.use('mcp'); } catch (e) { mcp = null; }
   })();
 
   let sending = false;
   $('sendMail').addEventListener('click', async () => {
     if (sending) return;
-    if ((email || !ANDROID) && !validEmail(email)) { sendMsg('Adresa v Nastavení nevypadá jako platný e-mail.', 'err'); setDrawer(true); openPage('pgSettings'); return; }
+    if ((email || mcp) && !validEmail(email)) { sendMsg('Adresa v Nastavení nevypadá jako platný e-mail.', 'err'); setDrawer(true); openPage('pgSettings'); return; }
     const scope = await askScope('Co odeslat?');
     if (!scope) return;
     if (ANDROID) {
@@ -5625,8 +5595,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       else sendMsg('Poštovní aplikaci se nepodařilo otevřít' + (res ? ': ' + res : '.'), 'err');
       return;
     }
-    if (!mcp) { sendMsg('Přímé odeslání tady není dostupné. Použij Otevřít v poštovní aplikaci.', 'err'); return; }
     const pgn = await scopePgn(scope);
+    if (!mcp) { openMailto(pgn, scope); return; }
     const subject = mailSubject(scope);
     const ok = await askConfirm('Odeslat partii?', 'Komu: ' + email + '\nPředmět: ' + subject + '\nPříloha: ' + attachName(scope), 'Odeslat');
     if (!ok) return;
@@ -5649,7 +5619,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       else if (code === 'not_in_manifest' || code === 'approval_required' || code === 'consent_required') sendMsg('Odeslání nebylo povoleno. Při dalším pokusu ho povol v okně, které se objeví.', 'err');
       else if (code === 'blocked_by_policy') sendMsg('Odesílání přes Gmail je u tohoto účtu zakázané.', 'err');
       else if (code === 'tool_error') sendMsg('Gmail e-mail odmítl: ' + (err.message || 'neznámý důvod') + '.', 'err');
-      else if (code === 'not_granted' || code === 'capability_disabled' || code === 'capability_removed') { sendMsg('Přímé odeslání tady není dostupné. Použij Otevřít v poštovní aplikaci.', 'err'); $('mailtoLink').hidden = false; }
+      else if (code === 'not_granted' || code === 'capability_disabled' || code === 'capability_removed') { mcp = null; sendMsg('Přímé odeslání tady není dostupné. Zkus to znovu, otevře se poštovní aplikace.', 'err'); }
       else sendMsg('Nepodařilo se ověřit, jestli e-mail odešel. Než to zkusíš znovu, podívej se do Odeslané pošty v Gmailu.', 'err');
     } finally {
       sending = false;
