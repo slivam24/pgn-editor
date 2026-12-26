@@ -834,7 +834,6 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     </nav>
     <input type="file" id="fileInput" accept=".pgn,.txt,text/plain,application/x-chess-pgn" hidden>
     <div hidden>
-      <span id="sendTo"></span><span id="sendSubject"></span>
       <p id="msg"></p><p id="sendMsg"></p>
     </div>
   </section>
@@ -2296,7 +2295,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
       onTagChange();
     });
   });
-  function onTagChange() { FILE.dirty = true; hayCache.delete(state); renderMoves(); renderSums(); persist(); syncText(); renderSend(); renderGames(); }
+  function onTagChange() { FILE.dirty = true; hayCache.delete(state); renderMoves(); renderSums(); persist(); syncText(); renderPlayers(); renderGames(); }
   SIMPLE.forEach(t => {
     $('t' + t).addEventListener('input', e => {
       state.headers[t] = e.target.value.trim() || DEFAULTS[t];
@@ -2482,9 +2481,8 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     const w = cleanName(splitName(g.headers.White)[0]), b = cleanName(splitName(g.headers.Black)[0]);
     return (w || b) ? (w || 'bily') + '-' + (b || 'cerny') : 'partie';
   }
-  const pgnExt = () => downloads ? '.pgn.txt' : '.pgn'; // claude.ai koncovku .pgn nepovolí
   function fileName(all) {
-    const ext = pgnExt();
+    const ext = '.pgn';
     if (all && exportGames().length > 1) {
       const ev = state.headers.Event !== '?' ? state.headers.Event : '';
       return (cleanName(FILE.name) || cleanName(ev) || 'partie') + ext;
@@ -2498,11 +2496,6 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     const i = await askChoice(title, 'Soubor obsahuje ' + n + ' ' + plural(n, 'partii', 'partie', 'partií') + '.', ['Celý soubor', 'Jen tuto partii']);
     return i === 0 ? 'all' : i === 1 ? 'game' : null;
   }
-
-  let downloads = null;
-  (async () => {
-    try { if (window.claude && window.claude.use) downloads = await window.claude.use('downloads'); } catch (e) { downloads = null; }
-  })();
 
   // Uložit zapisuje zpět do otevřeného souboru, pokud to telefon dovolí. Uložit jako vždy vybírá nové místo.
   let saving = { gen: 0, bad: 0 };
@@ -2520,28 +2513,15 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   };
   // Uloží text do nového souboru. own = jde o otevřený soubor (po uložení se stane uloženým),
   // jinak jde o výběr partií nebo zálohu a otevřený soubor se nemění.
-  async function saveOut(name, text, bad, own) {
+  function saveOut(name, text, bad, own) {
     saving = { gen: own ? FILE.gen : -1, bad };
     if (ANDROID) { ANDROID.saveFile(name, text); return; }
-    if (!downloads) { // běžný web: soubor stáhne prohlížeč
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' })); // obecný typ, aby zůstala koncovka .pgn
-      a.download = name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      if (own) markSaved();
-      showMsg('Staženo jako ' + name + '.' + badNote(bad), false);
-      return;
-    }
-    try {
-      await downloads.save({ filename: name, data: text });
-      if (own && FILE.gen === saving.gen) markSaved();
-      showMsg('Uloženo jako ' + name + '.' + (/\.txt$/.test(name) ? ' Koncovku .txt můžeš smazat, obsah je normální PGN.' : '') + badNote(bad), false);
-    } catch (err) {
-      const code = err && err.code;
-      if (code === 'declined') showMsg('Ukládání zrušeno.', false);
-      else if (code === 'rate_limited') showMsg('Chvilku počkej a zkus to znovu.', true);
-      else showMsg('Uložit se nepodařilo. Použij Kopírovat PGN.', true);
-    }
+    const a = document.createElement('a'); // web: soubor stáhne prohlížeč
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' })); // obecný typ, aby zůstala koncovka .pgn
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    if (own) markSaved();
+    showMsg('Staženo jako ' + name + '.' + badNote(bad), false);
   }
   async function saveAs() {
     const { pgn, bad, lost } = await filePgn();
@@ -4460,7 +4440,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     if (!games.length) return;
     const { pgn, bad, lost } = await filePgn(games);
     if (!(await confirmLost(lost))) return;
-    saveOut((cleanName(FILE.name) || 'partie') + '-vyber' + pgnExt(), pgn, bad, false);
+    saveOut((cleanName(FILE.name) || 'partie') + '-vyber.pgn', pgn, bad, false);
   });
   $('selDel').addEventListener('click', async () => {
     const n = sel.size;
@@ -5520,7 +5500,6 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   $('setEmail').addEventListener('input', e => {
     email = e.target.value.trim();
     try { localStorage.setItem('pgn-email', email); } catch (err) {}
-    renderSend();
   });
   function validEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
   function playerShort(v) { const p = splitName(v); return p[0] || '?'; }
@@ -5556,13 +5535,6 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     copyText(pgn, 'PGN je na odkaz moc dlouhé. Je ve schránce, vlož ho do zprávy.', m => { open(''); sendMsg(m, 'ok'); },
       () => sendMsg('PGN je na odeslání odkazem moc dlouhé. Ulož soubor a přilož ho k e-mailu.', 'err'));
   }
-  function attachName(scope) { return fileName(scope === 'all').replace(/\.txt$/, ''); }
-  function toBase64(str) {
-    const bytes = new TextEncoder().encode(str);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return btoa(bin);
-  }
   let toastTimer = null;
   function toast(text, kind) {
     const t = $('toast'); t.textContent = text; t.className = 'toast' + (kind === 'err' ? ' err' : ''); t.hidden = false;
@@ -5570,7 +5542,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   }
   function sendMsg(text, kind) {
     const m = $('sendMsg'); m.textContent = text; m.className = 'msg' + (kind ? ' ' + kind : '');
-    if (text && text !== 'Odesílám…') toast(text, kind);
+    if (text) toast(text, kind);
   }
   function renderPlayers() {
     const side = (el, color) => {
@@ -5589,60 +5561,18 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     side($('playerTop'), state.flipped ? 'w' : 'b');
     side($('playerBottom'), state.flipped ? 'b' : 'w');
   }
-  function renderSend() {
-    renderPlayers();
-    $('sendTo').textContent = email || (ANDROID ? '(vybereš při sdílení)' : '(není vyplněno)');
-    $('sendSubject').textContent = mailSubject();
-  }
-
-  let mcp = null; // odeslání přes Gmail, jen když stránka běží v claude.ai
-  (async () => {
-    try { if (!ANDROID && window.claude && window.claude.use) mcp = await window.claude.use('mcp'); } catch (e) { mcp = null; }
-  })();
-
-  let sending = false;
   $('sendMail').addEventListener('click', async () => {
-    if (sending) return;
-    if ((email || mcp) && !validEmail(email)) { sendMsg('Adresa v Nastavení nevypadá jako platný e-mail.', 'err'); setDrawer(true); openPage('pgSettings'); return; }
+    if (email && !validEmail(email)) { sendMsg('Adresa v Nastavení nevypadá jako platný e-mail.', 'err'); setDrawer(true); openPage('pgSettings'); return; }
     const scope = await askScope('Co odeslat?');
     if (!scope) return;
+    const pgn = await scopePgn(scope);
     if (ANDROID) {
-      const pgn = await scopePgn(scope);
-      const res = ANDROID.sendEmail(email, mailSubject(scope), mailBody(pgn, scope), attachName(scope), pgn);
+      const res = ANDROID.sendEmail(email, mailSubject(scope), mailBody(pgn, scope), fileName(scope === 'all'), pgn);
       if (res === 'ok') sendMsg(email ? 'E-mail je připravený v poštovní aplikaci, odešli ho tam.' : 'Vyber, kam partii poslat.', 'ok');
       else sendMsg('Poštovní aplikaci se nepodařilo otevřít' + (res ? ': ' + res : '.'), 'err');
       return;
     }
-    const pgn = await scopePgn(scope);
-    if (!mcp) { openMailto(pgn, scope); return; }
-    const subject = mailSubject(scope);
-    const ok = await askConfirm('Odeslat partii?', 'Komu: ' + email + '\nPředmět: ' + subject + '\nPříloha: ' + attachName(scope), 'Odeslat');
-    if (!ok) return;
-    sending = true;
-    $('sendMail').disabled = true;
-    sendMsg('Odesílám…', '');
-    try {
-      await mcp.callTool('Gmail', 'send_message', {
-        to: [email],
-        subject,
-        body: mailBody(pgn, scope),
-        attachments: [{ content: toBase64(pgn), filename: attachName(scope), mimeType: 'application/x-chess-pgn' }]
-      });
-      sendMsg('Odesláno na ' + email + '.', 'ok');
-    } catch (err) {
-      const code = err && err.code;
-      if (code === 'server_not_connected' || code === 'server_not_found') sendMsg('Gmail není připojený. Připoj ho v claude.ai v Nastavení, sekce Konektory, a zkus to znovu.', 'err');
-      else if (code === 'needs_reauth') sendMsg('Přihlášení ke Gmailu vypršelo. Připoj Gmail znovu v claude.ai v Nastavení, sekce Konektory.', 'err');
-      else if (code === 'selection_required') sendMsg('Máš připojeno víc účtů Gmail. Vyber v claude.ai, který se má použít, a zkus to znovu.', 'err');
-      else if (code === 'not_in_manifest' || code === 'approval_required' || code === 'consent_required') sendMsg('Odeslání nebylo povoleno. Při dalším pokusu ho povol v okně, které se objeví.', 'err');
-      else if (code === 'blocked_by_policy') sendMsg('Odesílání přes Gmail je u tohoto účtu zakázané.', 'err');
-      else if (code === 'tool_error') sendMsg('Gmail e-mail odmítl: ' + (err.message || 'neznámý důvod') + '.', 'err');
-      else if (code === 'not_granted' || code === 'capability_disabled' || code === 'capability_removed') { mcp = null; sendMsg('Přímé odeslání tady není dostupné. Zkus to znovu, otevře se poštovní aplikace.', 'err'); }
-      else sendMsg('Nepodařilo se ověřit, jestli e-mail odešel. Než to zkusíš znovu, podívej se do Odeslané pošty v Gmailu.', 'err');
-    } finally {
-      sending = false;
-      $('sendMail').disabled = false;
-    }
+    openMailto(pgn, scope);
   });
 
   $('sendIcon').addEventListener('click', () => $('sendMail').click());
@@ -6369,7 +6299,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
   const SAMPLE = '[Event "Ukázka"]\n[Site "Paříž"]\n[Date "1858.??.??"]\n[Round "?"]\n[White "Morphy, Paul"]\n[Black "Vévoda Brunšvický a hrabě Isouard"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0';
   function renderAll() {
     if (ecoPending) { if (ecoPending === state) updateOpening(); ecoPending = null; }
-    renderBoard(); renderMoves(); renderCounter(); syncText(); renderSend(); renderGames(); persist();
+    renderBoard(); renderMoves(); renderCounter(); syncText(); renderPlayers(); renderGames(); persist();
     if (notice && booted) { // partii nešlo přečíst celou
       const t = notice; notice = '';
       showInfo('Partii nejde přečíst celou', t + (opts.comments ? '' : ' Komentáře zapneš v Nastavení.'));
