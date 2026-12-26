@@ -13,7 +13,9 @@
  * Chybovost Normální úrovně je pro každou stranu jiná, protože hra je nesymetrická: vlkům stačí
  * jedna chyba a dobrá ovečka uteče, ovečka naopak musí chybovat často, aby ji dítě za vlky chytilo.
  * Ze zápasů: normální vlky porazí dokonalá ovečka skoro vždy, ovečka, která jen leze nahoru,
- * zhruba v 60 % her. Normální ovečku chytí vlci, kteří chybují v 10 % tahů, asi v 70 % her.
+ * zhruba v 60 % her. Normální ovečku chytí vlci, kteří chybují v 10 % tahů, asi v 60 % her.
+ * Ovečka počítače je útočná: ze stejně dobrých tahů volí většinou tah dopředu a na Normální úrovni
+ * v prohrané pozici necouvá, ale jde dopředu (hra je kratší a vlci musí hrát pozorně).
  * Pravidla bere z vlci.js. V prohlížeči je dostupné jako window.VLCI_ENGINE, v Node přes require().
  */
 (function (root, factory) {
@@ -23,8 +25,9 @@
   'use strict';
 
   const MATE = 1000;
+  const SHEEP_FORWARD = 0.9; // jak často ovečka ze stejně dobrých tahů volí tah dopředu
   const LEVELS = [
-    { id: 'normal', name: 'Normální', mistakes: { wolves: 0.15, sheep: 0.5 } },
+    { id: 'normal', name: 'Normální', mistakes: { wolves: 0.15, sheep: 0.5 }, boldSheep: true },
     { id: 'perfect', name: 'Dokonalá', mistakes: { wolves: 0, sheep: 0 } }
   ];
 
@@ -124,6 +127,9 @@
     // rnd: funkce náhody (pro zkoušky). Vrací tah z V.legalMoves.
     // Chyba: tah s horším výsledkem (z výhry prohra), a když jsou všechny tahy stejně vyhrané
     // nebo prohrané, aspoň pomalejší výhra nebo rychlejší prohra.
+    // Ovečka ze stejně dobrých tahů volí v 90 % tah dopředu (SHEEP_FORWARD), aby nebyla pasivní.
+    // boldSheep (Normální): v prohrané pozici se ovečka nebrání co nejdéle couváním, všechny tahy
+    // bere jako stejně dobré, jen nevleze do pasti, kde ji vlci chytí hned dalším tahem.
     function chooseMove(pos, level, rnd) {
       rnd = rnd || Math.random;
       level = level || LEVELS[LEVELS.length - 1];
@@ -133,10 +139,18 @@
       let pool = a.filter(m => m.score === top);
       const mistakes = typeof level.mistakes === 'number' ? level.mistakes : (level.mistakes || {})[pos.turn] || 0;
       if (top === MATE - 1) { /* výhra jedním tahem: tu engine nevynechá nikdy */ }
+      else if (level.boldSheep && pos.turn === 'sheep' && top < 0) {
+        const safe = a.filter(m => m.score > -(MATE - 2)); // nechytí ji hned dalším tahem
+        pool = safe.length ? safe : a;
+      }
       else if (mistakes && rnd() < mistakes) {
         const flip = a.filter(m => (m.score > 0) !== (top > 0));
         const worse = flip.length ? flip : a.filter(m => m.score < top);
         if (worse.length) pool = worse;
+      }
+      if (pos.turn === 'sheep' && rnd() < SHEEP_FORWARD) {
+        const up = pool.filter(m => m.to > m.from);
+        if (up.length) pool = up;
       }
       const pick = pool[Math.floor(rnd() * pool.length)];
       return V.findMove(pos, pick.from, pick.to);

@@ -126,3 +126,29 @@ test('počítač za ovečku vybírá výchozí pole náhodně ze čtyř', () => 
   for (let i = 0; i < 100; i++) { const sq = E.chooseStart(rnd); assert.ok(V.SHEEP_STARTS.includes(sq)); seen.add(sq); }
   assert.equal(seen.size, 4);
 });
+
+test('ovečka je útočná: ze stejně dobrých tahů volí většinou tah dopředu, normální v prohrané pozici necouvá', () => {
+  const eng = E.createEngine(), rnd = lcg(11), wolves = engineP(eng, level('perfect'), rnd);
+  const safe = m => m.score > -(E.MATE - 2); // vlci ji hned dalším tahem nechytí
+  let lost = 0, lostUp = 0, ties = 0, tiesUp = 0;
+  for (let g = 0; g < 100; g++) {
+    for (const id of ['normal', 'perfect']) {
+      let p = V.startPosition(E.chooseStart(rnd));
+      while (!V.result(p)) {
+        if (p.turn === 'wolves') { p = V.play(p, wolves(p)); continue; }
+        const a = eng.analyse(p), m = eng.chooseMove(p, level(id), rnd);
+        const up = m.to > m.from, best = a.filter(x => x.score === a[0].score);
+        // normální ovečka v prohrané pozici: jde dopředu, kdykoli to jde bez okamžitého chycení
+        if (id === 'normal' && a[0].score < 0 && a.some(x => x.to > x.from && safe(x))) { lost++; if (up) lostUp++; }
+        // dokonalá ovečka hraje nejlépe, ze stejně dobrých tahů volí dopředu
+        if (id === 'perfect' && best.some(x => x.to > x.from) && best.some(x => x.to < x.from)) { ties++; if (up) tiesUp++; }
+        p = V.play(p, m);
+      }
+    }
+  }
+  assert.ok(lost > 50 && lostUp / lost > 0.8, lostUp + '/' + lost);
+  assert.ok(ties > 20 && tiesUp / ties > 0.8, tiesUp + '/' + ties);
+  // do pasti nevleze: z b3 na a4 by ji vlci hned chytili, couvne raději na a2 nebo c2
+  const trap = pos('b3', ['c4', 'b5', 'd5', 'e6']);
+  for (let s = 1; s <= 20; s++) assert.notEqual(V.moveText(eng.chooseMove(trap, level('normal'), lcg(s))), 'b3-a4');
+});
