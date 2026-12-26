@@ -60,6 +60,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -94,7 +95,6 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView printView; // stránka připravená k tisku, drží se do konce tisku
     private ValueCallback<Uri[]> fileCallback;
-    private byte[] pendingSaveBytes;
     private SpeechRecognizer recognizer;
     private PermissionRequest pendingCamera; // stránka chce fotoaparát (čtení QR kódu), čeká se na povolení
     private boolean pageLoaded;
@@ -506,11 +506,11 @@ public class MainActivity extends Activity {
             fileCallback = null;
 
         } else if (requestCode == REQ_SAVE) {
-            byte[] bytes = pendingSaveBytes;
-            pendingSaveBytes = null;
-            if (uri == null || bytes == null) { saved(false, "", ""); return; }
+            File pending = pendingSave();
+            if (uri == null) { pending.delete(); saved(false, "", ""); return; }
             try {
-                writeBytes(uri, bytes);
+                writeBytes(uri, Files.readAllBytes(pending.toPath()));
+                pending.delete();
                 // nově vytvořený soubor se stane otevřeným souborem, další Uložit zapisuje do něj
                 keepAccess(uri, data.getFlags());
                 saved(true, displayName(uri), uri.toString());
@@ -520,7 +520,14 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Obsah k uložení čeká na výběr místa v souboru, protože Android může aplikaci mezitím ukončit. */
+    File pendingSave() {
+        return new File(getNoBackupFilesDir(), "ukladani.tmp");
+    }
+
     private void saved(boolean ok, String name, String uri) {
+        // po ukončení aplikace se stránka teprve načítá a zprávu by nedostala
+        if (!pageLoaded && !name.isEmpty()) Toast.makeText(this, ok ? "Uloženo jako " + name + "." : "Uložit se nepodařilo: " + name, Toast.LENGTH_LONG).show();
         web.evaluateJavascript("window.onAndroidSaved && window.onAndroidSaved(" + ok + "," + JSONObject.quote(name) + "," + JSONObject.quote(uri) + ")", null);
     }
 
@@ -680,8 +687,9 @@ public class MainActivity extends Activity {
         }
 
         private void saveBytes(String fileName, byte[] data, String mime) {
+            try { Files.write(pendingSave().toPath(), data); }
+            catch (IOException e) { runOnUiThread(() -> saved(false, "v telefonu není místo", "")); return; }
             runOnUiThread(() -> {
-                pendingSaveBytes = data;
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType(mime);
@@ -689,7 +697,7 @@ public class MainActivity extends Activity {
                 try {
                     startActivityForResult(i, REQ_SAVE);
                 } catch (ActivityNotFoundException e) {
-                    pendingSaveBytes = null;
+                    pendingSave().delete();
                     saved(false, "v telefonu chybí výběr umístění souboru", "");
                 }
             });

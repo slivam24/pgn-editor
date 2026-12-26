@@ -185,6 +185,19 @@ public class AppTest {
         assertNotEquals("\"ok\"", js("return window.Android.saveToUri('content://neexistuje.pgneditor/x.pgn', 'a');"));
     }
 
+    /** Android může aplikaci ukončit, když je otevřený výběr místa. Obsah se i tak uloží. */
+    @Test
+    public void saveSurvivesRestartDuringPicker() throws Exception {
+        File f = shared("nove.pgn", new byte[0]);
+        scenario = ActivityScenario.launch(MainActivity.class);
+        waitBooted();
+        Files.write(new File(app.getNoBackupFilesDir(), "ukladani.tmp").toPath(), GAME.getBytes(StandardCharsets.UTF_8));
+        scenario.recreate();
+        scenario.onActivity(a -> a.onActivityResult(2, android.app.Activity.RESULT_OK, new Intent().setData(uriOf(f))));
+        assertEquals(GAME, new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        scenario.onActivity(a -> assertTrue("dočasný soubor se smaže", !a.pendingSave().exists()));
+    }
+
     /** Napodobená žádost stránky o fotoaparát: zapamatuje si, jestli ji aplikace povolila, nebo odmítla. */
     private static class FakeRequest extends PermissionRequest {
         final Uri origin;

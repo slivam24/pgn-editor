@@ -4773,8 +4773,11 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
 
   /* ---------- Potvrzovací okno ---------- */
   function plural(n, one, few, many) { return n === 1 ? one : (n >= 2 && n <= 4 ? few : many); }
+  // Okna sdílejí stejné prvky, proto se ukazují po jednom: další počká, až se předchozí zavře
+  let lastDialog = Promise.resolve();
+  function inTurn(open) { return lastDialog = lastDialog.then(() => new Promise(open)); }
   function askConfirm(title, text, okLabel, info) {
-    return new Promise(resolve => {
+    return inTurn(resolve => {
       const modal = $('modal'), ok = $('modalOk'), cancel = $('modalCancel');
       $('modalTitle').textContent = title;
       $('modalText').textContent = text;
@@ -4818,7 +4821,7 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
 
   function showInfo(title, text) { return askConfirm(title, text, 'OK', true); }
   function askChoice(title, text, labels) {
-    return new Promise(resolve => {
+    return inTurn(resolve => {
       const modal = $('chModal'), box = $('chBtns');
       $('chTitle').textContent = title;
       $('chText').textContent = text;
