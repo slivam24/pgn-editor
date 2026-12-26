@@ -1280,9 +1280,18 @@ textarea.fen { min-height: 0; font-size: 14px; word-break: break-all; }
     </div>
     <div class="pbody log">
         <section>
-          <div class="head"><span class="ver-badge">0.35</span><span class="date">3. 12. 2026</span></div>
+          <div class="head"><span class="ver-badge">0.35</span><span class="date">26. 12. 2026</span></div>
           <ul>
             <li>Vlci a ovečka: ovečka počítače je útočnější. Ze stejně dobrých tahů jde většinou dopředu a na Normální úrovni v prohrané pozici necouvá, jen nevleze do pasti.</li>
+            <li>Rozdělaná práce se neztratí: když se část partií z paměti nenačte nebo paměť telefonu neodpovídá, aplikace to řekne a zbytek zachová. Práci z takového spuštění příště nabídne.</li>
+            <li>Záloha drží celý text i s diakritikou a jiným písmem (třeba azbukou). Před uložením do PGN aplikace upozorní na znaky, které by se ztratily.</li>
+            <li>Obnova zálohy se nezasekne, když v telefonu dojde místo.</li>
+            <li>Uložení do souboru nenechá na konci zbytek starého obsahu a dokončí se, i když Android aplikaci při výběru místa ukončí.</li>
+            <li>Soubor z Disku nebo z e-mailu se otevírá na pozadí, pomalé připojení aplikaci nezmrazí.</li>
+            <li>Úlohy: po přeskočení během řešení se další úloha už sama nevyřeší a úroveň se nezmění.</li>
+            <li>Kontrola partie se přeruší, když mezitím otevřeš jinou partii nebo změníš tahy.</li>
+            <li>Když se sejdou dvě okna s otázkou, ukážou se po jednom.</li>
+            <li>Webová verze: soubor, výběr partií i záloha se stáhnou, Odeslat otevře poštovní aplikaci. Druhá otevřená záložka nepřepíše rozdělanou práci z první.</li>
           </ul>
         </section>
         <section>
