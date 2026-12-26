@@ -1027,6 +1027,8 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     await position('7k/P7/8/8/8/8/8/K7 w - - 0 1');
     await say('a8 jezdec');
     assert.match(await pgnOut(page), /1\. a8=N /);
+    assert.equal(await page.$eval('#modal', e => e.hidden), false); // oznámení o remíze, další okno by na něj čekalo
+    await click(page, 'modalOk');
     await position('7k/8/8/8/8/8/8/KN3N2 w - - 0 1'); // nejednoznačný tah: aplikace se zeptá
     await page.evaluate(() => { window.onVoiceResult(JSON.stringify(['jezdec d2'])); });
     await page.waitForFunction(() => !document.getElementById('chModal').hidden, { timeout: 5000 });
@@ -1050,6 +1052,21 @@ const OLD = JSON.stringify({ games: [{ headers: { Event: 'Stary', Site: '?', Dat
     await paste(page, game(1, '1. e4 {' + 'dlouhy komentar '.repeat(150) + '} e5 *'));
     assert.doesNotMatch(await send(2), /dlouhy/);
     assert.match(await page.evaluate(() => window.__clip), /1\. e4 \{dlouhy/);
+  });
+
+  await step('dvě okna najednou: druhé počká a odpověď platí jen pro první', async page => {
+    await open(page);
+    await paste(page, game(1, '1. e4 e5 *'));
+    await tap(page, 'g1'); await tap(page, 'f3'); // neuložená změna, aplikace se před otevřením ptá
+    const shown = title => page.waitForFunction(t => !document.getElementById('modal').hidden && document.getElementById('modalTitle').textContent === t, { timeout: 5000 }, title);
+    await page.evaluate((a, b) => { window.androidOpenText(a, 'prvni.pgn', ''); window.androidOpenText(b, 'druhy.pgn', ''); }, game(2, '1. d4 *'), game(3, '1. c4 *'));
+    await shown('Otevřít prvni.pgn?');
+    await click(page, 'modalCancel');
+    await shown('Otevřít druhy.pgn?');
+    assert.match(await pgnOut(page), /1\. e4 e5 2\. Nf3 /);
+    await click(page, 'modalOk');
+    await page.waitForFunction(() => /^druhy\.pgn/.test(document.getElementById('fileInfo').textContent), { timeout: 5000 });
+    assert.equal(await page.$eval('#modal', e => e.hidden), true);
   });
 
   await step('nepovedené uložení do paměti telefonu se ohlásí', async page => {
